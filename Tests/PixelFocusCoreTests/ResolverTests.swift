@@ -178,6 +178,11 @@ final class LayoutAndPollingTests: XCTestCase {
         XCTAssertEqual(p.interval(now: 100, lastInteraction: 90, lastChange: 99, mode: .follow), p.active)
         XCTAssertEqual(p.interval(now: 100, lastInteraction: 50, lastChange: 50, mode: .follow), p.idle)
         XCTAssertEqual(p.interval(now: 100, lastInteraction: nil, lastChange: nil, mode: .pin(1)), p.idle)
+        // A minute without changes or clicks: deep idle. A recent click keeps the normal idle rate.
+        XCTAssertEqual(p.interval(now: 200, lastInteraction: nil, lastChange: 100, mode: .follow), p.deepIdle)
+        XCTAssertEqual(p.interval(now: 200, lastInteraction: 130, lastChange: 100, mode: .follow), p.deepIdle)
+        XCTAssertEqual(p.interval(now: 200, lastInteraction: 170, lastChange: 100, mode: .follow), p.idle)
+        XCTAssertEqual(p.interval(now: 200, lastInteraction: 199.9, lastChange: 100, mode: .follow), p.interactive)
         XCTAssertNil(p.interval(now: 100, lastInteraction: 99.9, lastChange: 99.9, mode: .crop(anchor: nil, rect: .zero)))
         XCTAssertNotNil(p.interval(now: 100, lastInteraction: nil, lastChange: nil, mode: .crop(anchor: 3, rect: .zero)))
     }

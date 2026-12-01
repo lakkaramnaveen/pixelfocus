@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var videoScrollMonitor: Any?
     private var videoRescanWork: DispatchWorkItem?
     private var videoScanInFlight = false
+    private var videoBackoff = RescanBackoff()
     /// Restricted "Deep Focus" sessions (allowed apps only, optional Wi-Fi off, timed).
     let deepFocus = DeepFocusController()
     private var deepFocusWindow: NSWindow?
@@ -87,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         deepFocus.onChange = { [weak self] in self?.deepFocusChanged() }
         deepFocus.onMessage = { msg in HUD.shared.show(msg, duration: 3) }
         deepFocus.restore()
+        LoginItem.migrate()
 
         if deepFocus.isActive {
             // Resumed session: its blackout matters more than onboarding or launch options.
@@ -157,6 +159,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             else if let minutes { startDeepFocusWithFrontmostApp(minutes: minutes) }
             else { showDeepFocus() }
         case .deepFocusEnd: deepFocus.end(message: "Deep Focus ended")
+        case .login(let on):
+            if let err = LoginItem.set(on) { HUD.shared.show("Open at Login: \(err)", duration: 4) }
+            else if LoginItem.needsApproval { LoginItem.openSystemSettings() }
+            menu.refresh()
         case .settings: showSettings()
         case .measure: measurePower()
         case .darkness(let d): settings.opacity = d
@@ -360,7 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // automation and the menu; the scan then narrows the hole to the player (~0.1 s).
         focus.setMode(.video(window: front.id, rect: nil))
         videoScanInFlight = true
-        videoLocator.locate(pid: target, windows: windows) { [weak self] hit in
+        videoLocator.locate(pid: target, windows: windows, fullScan: true) { [weak self] hit in
             guard let self else { return }
             self.videoScanInFlight = false
             guard self.focus.isEnabled, case .video(front.id, _) = self.focus.mode else { return }
@@ -375,18 +381,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Re-locates the player in the current video window (page scrolled, resized, navigated).
-    private func rescanVideo() {
-        guard focus.isEnabled, case .video(let id, let current) = focus.mode, !videoScanInFlight,
-              let win = focus.windowInfo(id: id) else { return }
+    private func rescanVideo(fullScan: Bool = false) {
+        guard focus.isEnabled, case .video(let id, let current) = focus.mode else { return }
+        guard !videoScanInFlight else { return }   // its completion schedules the next check
+        guard let win = focus.windowInfo(id: id) else {
+            // Window minimized or on another Space: keep checking, ever more slowly.
+            scheduleVideoRescan(after: videoBackoff.next(found: false))
+            return
+        }
         videoScanInFlight = true
-        videoLocator.locate(pid: win.pid, windows: [win]) { [weak self] hit in
+        videoLocator.locate(pid: win.pid, windows: [win], fullScan: fullScan) { [weak self] hit in
             guard let self else { return }
             self.videoScanInFlight = false
             // The user may have switched modes while we were scanning.
             guard self.focus.isEnabled, case .video(id, _) = self.focus.mode else { return }
             let rel = hit.map { Geometry.relative($0.rect, to: win.frame) }
             if !Self.nearlyEqual(rel, current) { self.focus.setMode(.video(window: id, rect: rel)) }
+            self.scheduleVideoRescan(after: self.videoBackoff.next(found: hit != nil))
         }
+    }
+
+    /// One-shot, so the interval can follow `RescanBackoff`.
+    private func scheduleVideoRescan(after delay: TimeInterval) {
+        videoRefreshTimer?.invalidate()
+        let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            self?.videoRefreshTimer = nil
+            self?.rescanVideo()
+        }
+        t.tolerance = delay * 0.25
+        RunLoop.main.add(t, forMode: .common)
+        videoRefreshTimer = t
     }
 
     /// Runs only while video mode is on: a slow periodic rescan, plus a quick one after the user
@@ -406,11 +430,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        if videoRefreshTimer == nil {
-            let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.rescanVideo() }
-            t.tolerance = 1
-            RunLoop.main.add(t, forMode: .common)
-            videoRefreshTimer = t
+        if videoRefreshTimer == nil && !videoScanInFlight {
+            videoBackoff.reset()
+            scheduleVideoRescan(after: videoBackoff.current)
         }
         if videoScrollMonitor == nil {
             videoScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseUp]) { [weak self] e in
@@ -418,7 +440,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       let win = self.focus.windowInfo(id: id), win.frame.contains(NSEvent.mouseLocation) else { return }
                 if e.type == .scrollWheel, rect != nil { self.focus.setMode(.video(window: id, rect: nil)) }
                 self.videoRescanWork?.cancel()
-                let work = DispatchWorkItem { [weak self] in self?.rescanVideo() }
+                // A click may have switched tabs: re-read the page. A scroll only moves the player.
+                let full = e.type == .leftMouseUp
+                self.videoBackoff.reset()
+                let work = DispatchWorkItem { [weak self] in self?.rescanVideo(fullScan: full) }
                 self.videoRescanWork = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
             }

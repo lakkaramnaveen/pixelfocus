@@ -40,7 +40,7 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 | **Tiled panels, not one masked window** | Up to 4 black panels per display leave a *real* gap, so clicks, scrolling and hover in the visible window behave natively, with no hit-testing tricks. |
 | **Mask level = status bar + 1** | Covers windows, the Dock and the menu bar, but stays *below* pop-up menus, Spotlight, notifications and alerts, so menus opened from the visible window still show. |
 | **CGWindowList, not the Accessibility API** | Window bounds and PIDs need no permission prompt, so it works right after install. The cost is polling, which `PollingPolicy` makes cheap. |
-| **Adaptive polling** | 30 Hz only while the mouse is active (dragging windows), 4 Hz after changes, about 1.3 Hz idle, none for a fixed crop or while displays sleep. Measured idle CPU ≈ 0.2%. |
+| **Adaptive polling** | 30 Hz only while the mouse is active (dragging windows), 4 Hz after changes, about 1.3 Hz idle, about 0.7 Hz after a minute without changes, none for a fixed crop or while displays sleep. Measured idle CPU ≈ 0.2%. |
 | **Carbon `RegisterEventHotKey`** | Global shortcuts without Accessibility permission. |
 | **Pure core behind a `WindowSource` protocol** | All behavioral rules (pin survives minimize, closed target falls back to follow, our own windows don't flash the screen black) are unit-tested with a fake window server. |
 | **One binary = app + CLI** | `pixelfocus on` talks to the running app over a distributed notification, or launches its own bundle. |
@@ -51,7 +51,9 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 | **Chromium `AXManualAccessibility`, scoped** | Chromium builds its web AX tree only on request, which costs it CPU. We set it while video mode needs it and clear it (only for apps where we set it) when video mode ends. |
 | **Deep Focus hides, never quits** | `NSRunningApplication.hide()` on activate/launch needs no permission and loses no work. Returning the user uses `NSWorkspace.openApplication` because `activate()` from a background app is ignored on macOS 14+. System UI (loginwindow, SecurityAgent, …) is always allowed, so a session can't lock anyone out. |
 | **Deep Focus is crash-safe** | The session is persisted *before* Wi-Fi is touched; on launch it resumes, or ends and restores Wi-Fi if expired. Wi-Fi is restored only if it was on before. Timing uses wall-clock dates, so sleep doesn't extend a session. |
-| **`SMAppService` for Open at Login** | Modern API (macOS 13+). No helper app or LaunchAgent plist. |
+| **Open at Login = plain per-user launch agent** | `~/Library/LaunchAgents/com.pixelfocus.app.login.plist` with `KeepAlive {SuccessfulExit: false}`: launchd starts PixelFocus at login and restarts it after a crash, but not after a normal quit (exit 0). Not `SMAppService`: `.mainApp` can't restart, and `.agent` pins the job to the registering code signature, which ad-hoc builds change on every build (after an update, spawn failed with `EX_CONFIG`). A copy opened from Finder hands over (`launchctl kickstart`, then waits until launchd reports the agent's pid); the agent's instance waits for it to exit. If launchd can't start the agent, the Finder copy keeps running, so there's never zero instances. Only copies in /Applications or ~/Applications hand over, so dev builds run as themselves. |
+| **Video rescans: cached element + backoff** | The player's `AXUIElement` is cached, so a recheck is one AX read (0.1 ms) instead of a page walk (~80 ms). A full scan runs on clicks (they may switch tabs) and every 30 s. With no player, the wait doubles up to 32 s (`RescanBackoff`). |
+| **AX ↔ window-server matching by id** | `_AXUIElementGetWindow` (private but long-stable; used by Rectangle, yabai and AltTab) gives the exact window id. Frames alone are ambiguous: two maximized windows share one. Frame matching remains only as a fallback. |
 
 ## Behavior rules (see `HoleResolver`)
 
@@ -64,6 +66,8 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 ## Testing
 
 - `swift test`: 71 unit tests over the core (resolver rules, window heuristics, layout, polling, geometry, shortcuts, commands, automation, player detection).
+- `swift test --sanitize=address|thread`: the same suite under sanitizers (also in CI). `SANITIZE=thread ./build.sh` instruments the whole app.
+- `scripts/energy.sh`: CPU and idle wakeups per state.
 - `scripts/smoke-test.sh`: 17 end-to-end checks (incl. URL scheme and, when a video is playing, real video automation) against the real app through the CLI, inspecting the window server for mask panels. Runs in CI too.
 
 ## Known limitations

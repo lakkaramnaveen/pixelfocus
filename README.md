@@ -102,18 +102,21 @@ Black panels tile around the visible area, so that area is a real gap and clicks
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
-Everything runs in user space. It never touches firmware or system settings, and quitting puts everything back.
+Everything runs in user space. It never touches firmware, and quitting puts everything back (including Wi-Fi after Deep Focus).
+
+**Light and reliable.** With focus mode off it uses no CPU at all. With it on, it uses about 0.5% CPU and almost no idle wakeups. With Open at Login on, it runs as a launch agent that macOS restarts if it ever crashes.
 
 ## Develop
 
 ```bash
-swift test                 # 71 unit tests over the pure core
-scripts/smoke-test.sh      # end-to-end against the real app (briefly blacks out the screen)
-./build.sh          # build/PixelFocus.app   (UNIVERSAL=1 for arm64+x86_64)
-swift scripts/make-icon.swift   # regenerate the app icon
+make setup     # check the toolchain
+make test      # unit tests (also: make sanitize)
+make run       # build and run from the terminal
+make smoke     # end-to-end test (briefly blacks out the screen)
+make energy    # CPU and wakeups per state
 ```
 
-CI builds and tests every push. Tagging `vX.Y.Z` publishes a release zip.
+See [CONTRIBUTING.md](CONTRIBUTING.md). CI runs the tests (plain and under Address and Thread Sanitizer), a universal build and the smoke test on every push. Tagging `vX.Y.Z` publishes a release zip.
 
 > **Accessibility after updates:** builds are ad-hoc signed, so macOS treats each new version as a new app. After updating, re-enable PixelFocus in System Settings → Privacy & Security → Accessibility (remove the old entry first if it's listed).
 

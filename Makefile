@@ -1,0 +1,49 @@
+# PixelFocus developer commands. Run `make` for the list.
+.DEFAULT_GOAL := help
+SHELL := /bin/bash
+
+.PHONY: help setup test sanitize build universal run smoke energy install uninstall icon clean
+
+help: ## Show this help
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36mmake %-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+setup: ## Check the toolchain (Xcode Command Line Tools, Swift 5.9+, macOS 13+)
+	@xcode-select -p >/dev/null 2>&1 || { echo "Installing Xcode Command Line Tools…"; xcode-select --install; exit 1; }
+	@swift --version 2>/dev/null | head -1
+	@v=$$(sw_vers -productVersion); echo "macOS $$v"; [[ $${v%%.*} -ge 13 ]] || { echo "macOS 13 or later is required"; exit 1; }
+	@swift package resolve >/dev/null && echo "Ready. Try: make test && make run"
+
+test: ## Unit tests (pure core, no GUI needed)
+	swift test
+
+sanitize: ## Unit tests under Address and Thread Sanitizer
+	swift test --sanitize=address
+	swift test --sanitize=thread
+
+build: ## Build build/PixelFocus.app (release)
+	./build.sh
+
+universal: ## Build an arm64 + x86_64 app
+	UNIVERSAL=1 ./build.sh
+
+run: build ## Build and run from the terminal (inherits the terminal's Accessibility access)
+	-@build/PixelFocus.app/Contents/MacOS/PixelFocus quit >/dev/null 2>&1; sleep 1
+	build/PixelFocus.app/Contents/MacOS/PixelFocus
+
+smoke: build ## End-to-end test against the real app (briefly blacks out the screen)
+	scripts/smoke-test.sh
+
+energy: build ## Measure CPU and wakeups in each state
+	scripts/energy.sh
+
+install: ## Build and install to /Applications (+ the `pixelfocus` CLI)
+	./install.sh
+
+uninstall: ## Remove the app, CLI, login item and settings
+	./uninstall.sh
+
+icon: ## Regenerate Resources/AppIcon.icns
+	swift scripts/make-icon.swift
+
+clean: ## Remove build products
+	rm -rf .build build

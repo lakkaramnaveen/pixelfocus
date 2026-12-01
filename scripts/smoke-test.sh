@@ -25,11 +25,24 @@ SWIFT
 }
 
 echo "PixelFocus smoke test ($APP)"
+# Remember a running installed copy so it can be restarted afterwards.
+# Bundle path of a running PixelFocus other than $1 (argv[0] is relative under launchd, so ask lsof).
+other_running_app() {
+  local p path
+  for p in $(pgrep -x PixelFocus); do
+    path=$(lsof -a -p "$p" -d txt -Fn 2>/dev/null | sed -n 's|^n\(.*\)/Contents/MacOS/PixelFocus$|\1|p' | head -1)
+    [[ -n "$path" && "$path" != "$1" ]] && { echo "$path"; return; }
+  done
+}
+RESTART_APP=$(other_running_app "$APP")
+# Quit gracefully (exit 0) so a crash-restart launch agent doesn't bring it back mid-test.
+"$BIN" quit >/dev/null 2>&1 || true
+for _ in 1 2 3 4 5 6; do pgrep -x PixelFocus >/dev/null || break; sleep 0.5; done
 pkill -x PixelFocus; sleep 0.5
 # The test shares the app's preferences domain: back them up and restore on exit.
 PREFS_BACKUP=$(mktemp)
 defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
-trap 'pkill -x PixelFocus 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"' EXIT
+trap 'pkill -x PixelFocus 2>/dev/null; defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
 defaults write com.pixelfocus.app hasOnboarded -bool true   # skip welcome window
 defaults write com.pixelfocus.app autoVideo -string off      # deterministic: no automation
 defaults write com.pixelfocus.app autoOnBattery -bool false

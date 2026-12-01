@@ -17,6 +17,7 @@ func printHelp() {
       follow              follow whichever window is focused (default)
       crop                drag to choose exactly which area stays visible
       video               light only the video player (needs Accessibility access)
+      login <on|off>      open at login (restarts PixelFocus if it ever crashes)
       deep-focus [minutes|end]
                           restricted session: only the front app works, Wi-Fi off
                           (no minutes = open the Deep Focus window)
@@ -75,7 +76,13 @@ if let first = args.first {
         switch cmd {
         case .status:
             print(running ? (requestStatus() ?? "unknown (no reply)") : "not running")
-        case .off where !running, .quit where !running, .uninstall where !running:
+        case .uninstall where !running:
+            LoginItem.set(false)                  // never leave a login agent pointing at a deleted app
+            print("PixelFocus: login item removed")
+        case .login(let on) where !running:
+            if let err = LoginItem.set(on) { print("Open at Login: \(err)"); exit(1) }
+            print("PixelFocus: open at login \(on ? "on" : "off")\(LoginItem.needsApproval ? " (approve it in System Settings → General → Login Items)" : "")")
+        case .off where !running, .quit where !running:
             print("PixelFocus is not running.")   // nothing to stop; don't launch just to quit
         default:
             if running {
@@ -98,10 +105,27 @@ if let first = args.first {
     // Other "-" flags (e.g. -NSDocumentRevisionsDebugMode from Xcode) fall through to the app.
 }
 
+// Started by the launch agent while another instance is still around: either that instance is
+// handing over to us (it exits right after `launchctl kickstart`), or it was already running
+// when the agent was registered (RunAtLoad). Give it a moment, then stay out of its way.
+if LoginItem.isRunningUnderAgent {
+    let deadline = Date().addingTimeInterval(2)
+    // Run the loop while waiting: NSWorkspace's running-app list only updates on the main run loop.
+    while isAppRunning() && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    if isAppRunning() { exit(0) }   // exit 0: launchd won't restart us
+}
+
 // Single instance: if already running (e.g. started at login), forward and exit.
 if Bundle.main.bundleIdentifier == bundleID, isAppRunning() {
     DistributedNotificationCenter.default().postNotificationName(
         Notify.name, object: (launchCommand ?? .settings).wireValue, userInfo: nil, deliverImmediately: true)
+    exit(0)
+}
+
+// Crash protection: with Open at Login on, run under the launch agent so launchd restarts
+// PixelFocus if it ever crashes. (Launch commands from the CLI run directly, unprotected.)
+if Bundle.main.bundleIdentifier == bundleID, launchCommand == nil,
+   LoginItem.handOverToAgent() {
     exit(0)
 }
 

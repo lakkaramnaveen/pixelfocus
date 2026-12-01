@@ -13,6 +13,8 @@ public enum Command: Equatable {
     case deepFocus(minutes: Int?)
     /// End the Deep Focus session.
     case deepFocusEnd
+    /// Open at login on/off.
+    case login(Bool)
 
     public static let simpleNames = ["on", "off", "toggle", "pin", "follow", "crop", "video",
                                      "settings", "status", "measure", "quit", "uninstall"]
@@ -68,6 +70,12 @@ public enum Command: Equatable {
                 guard let m = Int(v).flatMap(DeepFocusSession.validMinutes) else { return nil }
                 self = .deepFocus(minutes: m)
             }
+        case "login", "open-at-login":
+            switch value?.lowercased() {
+            case "on", "true", "1", "yes": self = .login(true)
+            case "off", "false", "0", "no": self = .login(false)
+            default: return nil
+            }
         case "auto-video", "autovideo":
             switch value?.lowercased() {
             case "off": self = .autoVideo(.off)
@@ -93,6 +101,7 @@ public enum Command: Equatable {
         case .autoVideo(let m): return "auto-video:\(m.rawValue)"
         case .deepFocus(let m): return m.map { "deep-focus:\($0)" } ?? "deep-focus:start"
         case .deepFocusEnd: return "deep-focus:end"
+        case .login(let on): return "login:\(on ? "on" : "off")"
         default: return String(describing: self)
         }
     }

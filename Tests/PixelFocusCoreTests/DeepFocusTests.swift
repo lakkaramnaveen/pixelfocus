@@ -64,5 +64,9 @@ final class DeepFocusTests: XCTestCase {
             XCTAssertEqual(Command(arguments: [c.wireValue]), c)
         }
         XCTAssertEqual(HotKeyAction.from(id: 6), .deepFocus)
+        XCTAssertEqual(Command(arguments: ["login", "on"]), .login(true))
+        XCTAssertEqual(Command(arguments: ["login", "off"]), .login(false))
+        XCTAssertNil(Command(arguments: ["login"]))
+        XCTAssertEqual(Command(arguments: [Command.login(true).wireValue]), .login(true))
     }
 }

@@ -9,16 +9,20 @@ import Foundation
 ///   sticks to a window being dragged or resized,
 /// - `active` (4 Hz) for a while after the last change,
 /// - `idle` (~1.3 Hz) otherwise,
+/// - `deepIdle` (~0.7 Hz) once nothing has changed for a minute (reading, watching),
 /// - no polling at all for a fixed crop.
 /// App activation and Space switches trigger immediate refreshes separately.
 public struct PollingPolicy: Equatable {
     public var interactive: TimeInterval = 1.0 / 30
     public var active: TimeInterval = 0.25
     public var idle: TimeInterval = 0.75
+    public var deepIdle: TimeInterval = 1.5
     /// Stay at the interactive rate for this long after the last mouse event.
     public var interactionWindow: TimeInterval = 0.6
     /// Drop to the idle rate after this long without a change.
     public var idleAfter: TimeInterval = 8
+    /// Drop to the deep-idle rate after this long without a change or a mouse press.
+    public var deepIdleAfter: TimeInterval = 60
 
     public init() {}
 
@@ -27,6 +31,8 @@ public struct PollingPolicy: Equatable {
         guard mode.needsTracking else { return nil }
         if let t = lastInteraction, now - t < interactionWindow { return interactive }
         if let t = lastChange, now - t < idleAfter { return active }
+        if let c = lastChange, now - c >= deepIdleAfter,
+           now - (lastInteraction ?? -.infinity) >= deepIdleAfter { return deepIdle }
         return idle
     }
 }

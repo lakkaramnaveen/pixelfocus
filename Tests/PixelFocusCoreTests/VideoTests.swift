@@ -70,12 +70,32 @@ final class VideoRegionTests: XCTestCase {
         XCTAssertEqual(r, CGRect(x: 0, y: 100, width: 850, height: 506))
     }
 
+    func testBestIndexPointsAtWinner() {
+        let cands = [c(1000, 600, 320, 180, .hinted), c(40, 300, 854, 480, .hinted), c(0, 0, 100, 100, .video)]
+        let r = VideoRegionFinder.bestIndex(cands, in: window)
+        XCTAssertEqual(r?.index, 1)
+        XCTAssertEqual(r?.rect, CGRect(x: 40, y: 300, width: 854, height: 480))
+    }
+
     func testFullscreenVideo() {
         XCTAssertEqual(VideoRegionFinder.best([c(0, 0, 1440, 900, .video)], in: window), window)
     }
 }
 
 final class VideoModeTests: XCTestCase {
+    func testRescanBackoff() {
+        var b = RescanBackoff()
+        XCTAssertEqual(b.next(found: true), 4)
+        XCTAssertEqual(b.next(found: false), 8)
+        XCTAssertEqual(b.next(found: false), 16)
+        XCTAssertEqual(b.next(found: false), 32)
+        XCTAssertEqual(b.next(found: false), 32)      // capped
+        b.reset()
+        XCTAssertEqual(b.current, 4)
+        _ = b.next(found: false)
+        XCTAssertEqual(b.next(found: true), 4)        // player back: responsive again
+    }
+
     func testResolverVideoMode() {
         let w = WindowInfo(id: 7, pid: 42, frame: CGRect(x: 100, y: 100, width: 1000, height: 800))
         let src = FakeSource()
