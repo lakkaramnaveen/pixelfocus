@@ -6,6 +6,7 @@ enum LoginItem {
     static var isEnabled: Bool { status == .enabled }
     static var needsApproval: Bool { status == .requiresApproval }
 
+    /// Returns an error message, or nil on success.
     @discardableResult
     static func set(_ on: Bool) -> String? {
         do {

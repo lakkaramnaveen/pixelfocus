@@ -80,17 +80,21 @@ func keyLabel(_ e: NSEvent) -> String {
 
 struct SettingsView: View {
     @ObservedObject var settings = Settings.shared
-    @State private var loginOn = LoginItem.isEnabled
+    /// Mirrors SMAppService status; re-read on appear since it can change in System Settings.
+    @State private var loginStatus = LoginItem.isEnabled
     @State private var loginError: String?
+
+    private var loginBinding: Binding<Bool> {
+        Binding(get: { loginStatus }, set: { on in
+            loginError = LoginItem.set(on)
+            loginStatus = LoginItem.isEnabled
+        })
+    }
 
     var body: some View {
         Form {
             Section("General") {
-                Toggle("Open PixelFocus at login", isOn: $loginOn)
-                    .onChange(of: loginOn) { on in
-                        loginError = LoginItem.set(on)
-                        loginOn = LoginItem.isEnabled || LoginItem.needsApproval
-                    }
+                Toggle("Open PixelFocus at login", isOn: loginBinding)
                 if LoginItem.needsApproval {
                     HStack {
                         Text("Approve PixelFocus in System Settings › Login Items.").font(.caption)
@@ -99,6 +103,7 @@ struct SettingsView: View {
                 }
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
                 Toggle("Turn on focus mode when PixelFocus starts", isOn: $settings.enableOnLaunch)
+                Toggle("Turn on automatically on battery, off when plugged in", isOn: $settings.autoOnBattery)
                 Toggle("Show on-screen hints", isOn: $settings.showHints)
             }
 
@@ -113,6 +118,7 @@ struct SettingsView: View {
                     HStack { Text("Margin around window"); Spacer(); Text("\(Int(settings.padding)) pt").monospacedDigit() }
                     Slider(value: $settings.padding, in: 0...40, step: 2)
                 }
+                Toggle("Keep menu bar visible (clock, battery, Wi-Fi)", isOn: $settings.keepMenuBar)
                 Picker("Clicks on black area", selection: $settings.blockClicks) {
                     Text("Blocked (safer)").tag(true)
                     Text("Pass through").tag(false)
@@ -136,9 +142,9 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500)
+        .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear { loginOn = LoginItem.isEnabled || LoginItem.needsApproval }
+        .onAppear { loginStatus = LoginItem.isEnabled }
     }
 }
 

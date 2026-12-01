@@ -1,6 +1,6 @@
 import AppKit
 
-/// Small transient message near the bottom of the main screen.
+/// Small transient message near the bottom of the main screen (never takes focus or clicks).
 final class HUD {
     static let shared = HUD()
     private var panel: NSPanel?
@@ -22,7 +22,7 @@ final class HUD {
                             backing: .buffered, defer: false)
             p.isOpaque = false
             p.backgroundColor = .clear
-            p.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+            p.level = Levels.hud
             p.ignoresMouseEvents = true
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
             p.hasShadow = true

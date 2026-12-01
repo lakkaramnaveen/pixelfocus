@@ -1,8 +1,9 @@
 import AppKit
 import PixelFocusCore
 
-/// One black, borderless, non-activating panel. Up to 4 per screen surround the visible hole,
-/// so the visible area is a real gap — clicks there always reach the app underneath.
+/// One black, borderless, non-activating panel. A few of these tile around the visible area,
+/// so that area is a real gap: clicks, scrolling and hover reach the app underneath without
+/// any hit-testing tricks.
 final class MaskPane: NSPanel {
     var onDoubleClick: (() -> Void)?
 
@@ -12,17 +13,20 @@ final class MaskPane: NSPanel {
         isOpaque = false
         backgroundColor = .black
         hasShadow = false
-        level = .screenSaver
+        level = Levels.mask
+        // On every Space, including full-screen ones; ignored by Cmd-` cycling and Exposé.
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         isMovable = false
         animationBehavior = .none
-        sharingType = .none
+        sharingType = .none          // excluded from screenshots / screen recordings
         let v = MaskView()
         v.pane = self
         contentView = v
     }
+
+    // Never steal focus from the window the user is watching.
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
@@ -35,35 +39,32 @@ private final class MaskView: NSView {
     }
 }
 
+/// Owns a reusable pool of panes and lays them out from `MaskLayout` rects.
 final class MaskController {
     private var pool: [MaskPane] = []
-    private var shownCount = 0
     var onDoubleClick: (() -> Void)?
 
-    func apply(hole: NSRect?, opacity: CGFloat, blockClicks: Bool) {
-        let rects = NSScreen.screens.flatMap { Geometry.maskRects(screen: $0.frame, hole: hole?.integral) }
+    func apply(rects: [CGRect], opacity: CGFloat, blockClicks: Bool) {
         while pool.count < rects.count {
             let p = MaskPane()
             p.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
             pool.append(p)
         }
-        for (i, r) in rects.enumerated() {
-            let p = pool[i]
+        // Resize all panes first, then show; avoids a frame where a pane covers the hole.
+        for (p, r) in zip(pool, rects) {
             p.ignoresMouseEvents = !blockClicks
             p.alphaValue = opacity
             if p.frame != r { p.setFrame(r, display: false) }
-            if !p.isVisible { p.orderFrontRegardless() }
         }
+        for p in pool.prefix(rects.count) where !p.isVisible { p.orderFrontRegardless() }
         for p in pool.dropFirst(rects.count) where p.isVisible { p.orderOut(nil) }
-        shownCount = rects.count
     }
 
     func hide() {
         pool.forEach { $0.orderOut(nil) }
-        shownCount = 0
     }
 
-    /// Drop cached panes (e.g. after display configuration changes).
+    /// Drop cached panes, e.g. after a display configuration change.
     func reset() {
         hide()
         pool.forEach { $0.close() }

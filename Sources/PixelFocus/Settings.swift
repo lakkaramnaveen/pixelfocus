@@ -2,22 +2,35 @@ import Foundation
 import Combine
 import PixelFocusCore
 
-/// Version from Info.plist; also works when the CLI is run through a symlink outside the bundle.
+/// The `.app` bundle containing this executable, resolved from the real process path, so it is
+/// correct even when the CLI runs through a symlink such as /opt/homebrew/bin/pixelfocus.
+let enclosingAppURL: URL? = {
+    var buf = [CChar](repeating: 0, count: 4096)
+    guard proc_pidpath(getpid(), &buf, UInt32(buf.count)) > 0 else { return nil }
+    let app = URL(fileURLWithPath: String(cString: buf)).resolvingSymlinksInPath()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    return app.pathExtension == "app" ? app : nil
+}()
+
+/// Version from Info.plist (works for the CLI too, via `enclosingAppURL`).
 let appVersion: String = {
     let key = "CFBundleShortVersionString"
     if let v = Bundle.main.infoDictionary?[key] as? String { return v }
-    var buf = [CChar](repeating: 0, count: 4096)
-    guard proc_pidpath(getpid(), &buf, UInt32(buf.count)) > 0 else { return "dev" }
-    let app = URL(fileURLWithPath: String(cString: buf)).resolvingSymlinksInPath()
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    return Bundle(url: app)?.infoDictionary?[key] as? String ?? "dev"
+    return enclosingAppURL.flatMap { Bundle(url: $0)?.infoDictionary?[key] as? String } ?? "dev"
 }()
 
+/// Inter-process commands from the `pixelfocus` CLI to the running app.
+///
+/// Distributed notifications are visible to every process of the logged-in user. That's
+/// acceptable here: the worst a local process can do is toggle the overlay, which it could
+/// also do by simply running the CLI.
 enum Notify {
     static let name = Notification.Name("com.pixelfocus.command")
+    static let reply = Notification.Name("com.pixelfocus.reply")
 }
 
-/// User preferences, persisted to UserDefaults.
+/// User preferences, persisted to UserDefaults (domain `com.pixelfocus.app`).
+/// Every property is `@Published` so SwiftUI and the controllers react to changes immediately.
 final class Settings: ObservableObject {
     static let shared = Settings()
     private let d = UserDefaults.standard
@@ -29,6 +42,8 @@ final class Settings: ObservableObject {
     @Published var showHints: Bool        { didSet { d.set(showHints, forKey: "showHints") } }
     @Published var enableOnLaunch: Bool   { didSet { d.set(enableOnLaunch, forKey: "enableOnLaunch") } }
     @Published var hasOnboarded: Bool     { didSet { d.set(hasOnboarded, forKey: "hasOnboarded") } }
+    @Published var keepMenuBar: Bool      { didSet { d.set(keepMenuBar, forKey: "keepMenuBar") } }
+    @Published var autoOnBattery: Bool    { didSet { d.set(autoOnBattery, forKey: "autoOnBattery") } }
     @Published var hotKeys: [HotKeyAction: HotKey] {
         didSet {
             let raw = Dictionary(uniqueKeysWithValues: hotKeys.map { ($0.key.rawValue, $0.value) })
@@ -40,6 +55,7 @@ final class Settings: ObservableObject {
         d.register(defaults: [
             "opacity": 1.0, "padding": 0.0, "blockClicks": true, "doubleClickExit": true,
             "showHints": true, "enableOnLaunch": false, "hasOnboarded": false,
+            "keepMenuBar": false, "autoOnBattery": false,
         ])
         opacity = d.double(forKey: "opacity")
         padding = d.double(forKey: "padding")
@@ -48,6 +64,8 @@ final class Settings: ObservableObject {
         showHints = d.bool(forKey: "showHints")
         enableOnLaunch = d.bool(forKey: "enableOnLaunch")
         hasOnboarded = d.bool(forKey: "hasOnboarded")
+        keepMenuBar = d.bool(forKey: "keepMenuBar")
+        autoOnBattery = d.bool(forKey: "autoOnBattery")
 
         var keys = Dictionary(uniqueKeysWithValues: HotKeyAction.allCases.map { ($0, $0.defaultKey) })
         if let data = d.data(forKey: "hotKeys"),
@@ -65,7 +83,7 @@ final class Settings: ObservableObject {
 
     func resetAll() {
         opacity = 1; padding = 0; blockClicks = true; doubleClickExit = true
-        showHints = true; enableOnLaunch = false
+        showHints = true; enableOnLaunch = false; keepMenuBar = false; autoOnBattery = false
         resetHotKeys()
     }
 }

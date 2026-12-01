@@ -8,6 +8,9 @@ Black out every pixel on your Mac **except what you're watching**: a video, a Ch
 curl -fsSL https://raw.githubusercontent.com/lakkaramnaveen/pixelfocus/main/install.sh | bash
 ```
 
+> Until `dev` is merged, install the latest version with
+> `curl -fsSL https://raw.githubusercontent.com/lakkaramnaveen/pixelfocus/dev/install.sh | PIXELFOCUS_BRANCH=dev bash`
+
 This builds from source, installs `PixelFocus.app` to `/Applications`, adds a `pixelfocus` terminal command, and launches it. On first launch, a welcome guide shows the shortcuts and turns on **Open at Login** (you can uncheck it).
 
 Requires macOS 13 or later and Xcode Command Line Tools (the installer prompts you if they're missing).
@@ -30,6 +33,8 @@ Everything is also in the menu-bar icon. All shortcuts can be changed in **Setti
 
 - Open at login
 - Turn on focus mode automatically when the app starts
+- Turn on automatically on battery, off when plugged in
+- Keep the menu bar visible (clock, battery, Wi-Fi)
 - Darkness (50–100%)
 - Margin around the focused window
 - Clicks on the black area: blocked (default) or passed through
@@ -42,7 +47,7 @@ Everything is also in the menu-bar icon. All shortcuts can be changed in **Setti
 ```bash
 pixelfocus on | off | toggle
 pixelfocus pin | follow | crop
-pixelfocus settings | quit | --version
+pixelfocus settings | status | quit | --version
 ```
 
 If the app isn't running, `pixelfocus on` starts it.
@@ -53,18 +58,17 @@ MacBook Pro **Liquid Retina XDR** displays are mini-LED: the backlight is split 
 
 ## How it works
 
-- Up to four borderless black panels per display surround the visible area. The visible area is a real gap, so clicks there always reach the app underneath.
-- `CGWindowListCopyWindowInfo` gives the frontmost window's position about 10 times per second. It needs no Screen Recording or Accessibility permission.
-- Global shortcuts use Carbon `RegisterEventHotKey`, which needs no Accessibility permission either.
-- Open at Login uses `SMAppService`.
-- The black panels are hidden from screenshots and screen recordings.
+Black panels tile around the visible area, so that area is a real gap and clicks there behave normally. The panels sit above the menu bar and Dock but below pop-up menus, Spotlight and notifications. Window positions come from the window server, which needs no permission prompts. Polling adapts to what you're doing: fast while you drag windows, about once a second when idle, and none at all for a fixed crop. With focus mode on and idle, it uses about 0.2% CPU.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
 Everything runs in user space. It never touches firmware or system settings, and quitting puts everything back.
 
 ## Develop
 
 ```bash
-swift test          # unit tests (geometry, shortcuts)
+swift test                 # 29 unit tests over the pure core
+scripts/smoke-test.sh      # end-to-end against the real app (briefly blacks out the screen)
 ./build.sh          # build/PixelFocus.app   (UNIVERSAL=1 for arm64+x86_64)
 swift scripts/make-icon.swift   # regenerate the app icon
 ```

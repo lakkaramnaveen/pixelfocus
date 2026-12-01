@@ -1,0 +1,183 @@
+import AppKit
+import PixelFocusCore
+
+/// Owns focus-mode state and keeps the mask in sync with the target window.
+///
+/// Everything decision-like is delegated to pure, unit-tested types in `PixelFocusCore`:
+/// `HoleResolver` (what to show), `MaskLayout` (how to tile the black) and `PollingPolicy`
+/// (how often to look). This class only wires them to timers, notifications and AppKit.
+final class FocusController {
+    var onStateChange: (() -> Void)?
+    var onEvent: ((ResolutionEvent) -> Void)?
+    var onDoubleClickBlack: (() -> Void)? {
+        get { mask.onDoubleClick }
+        set { mask.onDoubleClick = newValue }
+    }
+
+    private(set) var isEnabled = false
+    private(set) var mode: FocusMode = .follow
+
+    private let settings: Settings
+    private let source = SystemWindowSource()
+    private let mask = MaskController()
+    private let policy = PollingPolicy()
+
+    private var hole: CGRect?
+    private var needsApply = true
+    private var timer: Timer?
+    private var mouseMonitor: Any?
+    private var lastInteraction: TimeInterval?
+    private var lastChange: TimeInterval?
+    private var displaysAsleep = false
+    private var suspended = false          // e.g. while the crop picker is open
+    private var tokens: [NSObjectProtocol] = []
+
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    init(settings: Settings) {
+        self.settings = settings
+        let ws = NSWorkspace.shared.notificationCenter
+        let nc = NotificationCenter.default
+        func on(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping () -> Void) {
+            tokens.append(c.addObserver(forName: n, object: nil, queue: .main) { _ in f() })
+        }
+        on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.invalidate() }
+        on(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.invalidate() }
+        on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplaysAsleep(true) }
+        on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
+        on(nc, NSApplication.didChangeScreenParametersNotification) { [weak self] in
+            self?.mask.reset()
+            self?.invalidate()
+        }
+    }
+
+    deinit { tokens.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) } }
+
+    var statusDescription: String { isEnabled ? "on (\(mode.name))" : "off" }
+
+    // MARK: - Public API
+
+    func setEnabled(_ on: Bool) {
+        guard on != isEnabled else { return }
+        isEnabled = on
+        if on {
+            installMouseMonitor()
+            invalidate()
+        } else {
+            timer?.invalidate(); timer = nil
+            removeMouseMonitor()
+            mask.hide()
+            mode = .follow
+            hole = nil
+        }
+        onStateChange?()
+    }
+
+    /// Switches mode and turns focus mode on if needed.
+    func setMode(_ m: FocusMode) {
+        mode = m
+        if isEnabled { invalidate() } else { setEnabled(true) }
+        onStateChange?()
+    }
+
+    /// Re-resolve and re-apply now (settings changed, focus changed, displays changed…).
+    func invalidate() {
+        needsApply = true
+        lastChange = now
+        refresh()
+        scheduleNext()
+    }
+
+    /// Hide the mask and stop tracking until `resume()`.
+    func suspend() {
+        suspended = true
+        timer?.invalidate(); timer = nil
+        mask.hide()
+    }
+
+    func resume() {
+        suspended = false
+        invalidate()
+    }
+
+    /// The window the user is focused on (never ours), used to pin.
+    func focusedWindow() -> WindowInfo? {
+        guard let pid = source.frontmostPID, pid != getpid() else { return nil }
+        return WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
+    }
+
+    func window(at point: CGPoint) -> WindowInfo? {
+        WindowSelector.window(at: point, in: source.onScreenWindows(), excluding: getpid())
+    }
+
+    // MARK: - Tracking
+
+    private var isActive: Bool { isEnabled && !suspended && !displaysAsleep }
+
+    private func refresh() {
+        guard isActive else { return }
+        let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding))
+        let result = resolver.resolve(mode: mode, source: source, previous: hole)
+
+        let modeChanged = result.mode != mode
+        mode = result.mode
+        if let e = result.event { onEvent?(e) }
+
+        if result.hole != hole || needsApply {
+            hole = result.hole
+            needsApply = false
+            lastChange = now
+            let rects = MaskLayout.rects(screens: ScreenInfo.current, hole: hole, keepMenuBar: settings.keepMenuBar)
+            mask.apply(rects: rects, opacity: CGFloat(settings.opacity), blockClicks: settings.blockClicks)
+        }
+        if modeChanged { onStateChange?() }
+    }
+
+    /// One-shot timers rescheduled after every tick, so the rate can change between ticks.
+    private func scheduleNext() {
+        timer?.invalidate(); timer = nil
+        guard isActive,
+              let interval = policy.interval(now: now, lastInteraction: lastInteraction,
+                                             lastChange: lastChange, mode: mode) else { return }
+        let t = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            self?.refresh()
+            self?.scheduleNext()
+        }
+        t.tolerance = interval * 0.25   // lets macOS coalesce wakeups
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// Mouse activity in other apps (moving/resizing/clicking windows) switches to the fast rate.
+    /// Global *mouse* monitors need no Accessibility permission (only key monitors do).
+    private func installMouseMonitor() {
+        guard mouseMonitor == nil else { return }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in
+            guard let self, self.isActive else { return }
+            self.lastInteraction = self.now
+            if e.type != .leftMouseDragged { self.refresh() }   // click = maybe a focus change; up = drop
+            // Only pull the next tick *earlier*. Rescheduling on every drag event (~120 Hz) would
+            // keep pushing the timer out so it never fires.
+            if let t = self.timer, t.fireDate.timeIntervalSinceNow <= self.policy.interactive { return }
+            self.scheduleNext()
+        }
+    }
+
+    private func removeMouseMonitor() {
+        if let m = mouseMonitor { NSEvent.removeMonitor(m) }
+        mouseMonitor = nil
+    }
+
+    /// No polling while displays are off; panes are rebuilt on wake because the display
+    /// configuration may have changed in between (lid closed, monitor unplugged).
+    private func setDisplaysAsleep(_ asleep: Bool) {
+        displaysAsleep = asleep
+        if asleep {
+            timer?.invalidate(); timer = nil
+        } else {
+            mask.reset()
+            invalidate()
+        }
+    }
+}

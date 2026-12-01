@@ -1,16 +1,20 @@
 import AppKit
 import PixelFocusCore
 
+
 enum CropResult {
     case rect(NSRect)              // global AppKit rect the user dragged
-    case window(TrackedWindow)     // user clicked a window without dragging
+    case window(WindowInfo)        // user clicked a window without dragging
     case cancelled
 }
 
-/// Full-screen picker: drag to draw the area to keep visible, click to pick a whole window, Esc cancels.
+/// Full-screen picker shown on every display: drag to draw the area to keep visible,
+/// click to pick a whole window, Esc (or right-click) cancels.
 final class CropSelector {
     private var panels: [NSPanel] = []
     private var completion: ((CropResult) -> Void)?
+    /// Looks up the window under a global point (injected so this UI stays dumb).
+    var windowAt: (CGPoint) -> WindowInfo? = { _ in nil }
 
     var isActive: Bool { !panels.isEmpty }
 
@@ -22,13 +26,14 @@ final class CropSelector {
             p.setFrame(screen.frame, display: false)
             p.isOpaque = false
             p.backgroundColor = .clear
-            p.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 2)
+            p.level = Levels.cropPicker
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             p.isReleasedWhenClosed = false
             p.sharingType = .none
             let v = CropView(frame: NSRect(origin: .zero, size: screen.frame.size))
             v.showsInstructions = (screen == NSScreen.main)
             v.onFinish = { [weak self] r in self?.finish(r) }
+            v.windowAt = { [weak self] p in self?.windowAt(p) }
             p.contentView = v
             panels.append(p)
         }
@@ -54,7 +59,9 @@ private final class CropPanel: NSPanel {
 
 private final class CropView: NSView {
     var onFinish: ((CropResult) -> Void)?
+    var windowAt: (CGPoint) -> WindowInfo? = { _ in nil }
     var showsInstructions = false
+    private var hover: NSRect?   // window highlighted under the cursor before dragging
     private var start: NSPoint?
     private var current: NSPoint?
 
@@ -75,6 +82,11 @@ private final class CropView: NSView {
         }
         NSColor.black.withAlphaComponent(0.55).setFill()
         path.fill()
+
+        if selection == nil, let hover {
+            NSColor.controlAccentColor.withAlphaComponent(0.9).setStroke()
+            let b = NSBezierPath(rect: hover.insetBy(dx: 2, dy: 2)); b.lineWidth = 3; b.stroke()
+        }
 
         if let sel = selection {
             NSColor.white.setStroke()
@@ -101,6 +113,7 @@ private final class CropView: NSView {
     }
 
     override func mouseDown(with e: NSEvent) {
+        hover = nil
         start = convert(e.locationInWindow, from: nil)
         current = start
         needsDisplay = true
@@ -115,10 +128,27 @@ private final class CropView: NSView {
             onFinish?(.rect(window.convertToScreen(sel)))
         } else {
             let p = window.convertPoint(toScreen: convert(e.locationInWindow, from: nil))
-            if let w = WindowTracker.window(at: p) { onFinish?(.window(w)) }
+            if let w = windowAt(p) { onFinish?(.window(w)) }
             else { start = nil; current = nil; needsDisplay = true }
         }
     }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    /// Highlight the window under the cursor so "click to keep this window" is discoverable.
+    override func mouseMoved(with e: NSEvent) {
+        guard start == nil, let window else { return }
+        let p = window.convertPoint(toScreen: convert(e.locationInWindow, from: nil))
+        let r = windowAt(p).map { window.convertFromScreen($0.frame) }
+        if r != hover { hover = r; needsDisplay = true }
+    }
+
+    override func rightMouseDown(with e: NSEvent) { onFinish?(.cancelled) }
+
     override func keyDown(with e: NSEvent) {
         if e.keyCode == 53 { onFinish?(.cancelled) } else { super.keyDown(with: e) }
     }
