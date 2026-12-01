@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .pin: togglePin()
         case .crop: startCrop()
         case .video: focusVideo()
-        case .deepFocus: deepFocus.isActive ? showDeepFocusRemaining() : showDeepFocus()
+        case .deepFocus: deepFocus.isActive ? endDeepFocusEarly() : showDeepFocus()
         case .quit: quit()
         }
     }
@@ -173,7 +173,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DistributedNotificationCenter.default().postNotificationName(
                 Notify.reply, object: status, userInfo: nil, deliverImmediately: true)
         case .quit: quit()
-        case .uninstall: LoginItem.set(false); quit()
+        case .uninstall:
+            // Confirm first: removing the login item and then having the user keep focusing
+            // would leave PixelFocus running but no longer starting at login.
+            if deepFocus.isActive, !confirmEndDeepFocus(action: "Uninstall") { return }
+            deepFocus.end()
+            LoginItem.set(false)
+            quit()
         }
     }
 
@@ -312,7 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showDeepFocusRemaining() {
-        HUD.shared.show("Deep Focus · \(deepFocus.remainingText ?? "") · end it from the menu bar icon", duration: 2.5)
+        HUD.shared.show("Deep Focus · \(deepFocus.remainingText ?? "") · to end early: \(settings.key(.deepFocus).display) or the menu bar icon", duration: 2.5)
     }
 
     /// Deliberate friction: ending early needs a confirmation in a real dialog.
@@ -328,6 +334,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func deepFocusChanged() {
+        // The menu bar (with End Deep Focus Early…) must never be blacked out mid-session.
+        focus.forceMenuBar = deepFocus.isActive
         if !deepFocus.isActive {
             // Session over: put focus mode back how it was, then hand control back to automation.
             if !focusWasOnBeforeDeepFocus { focus.setEnabled(false) }
@@ -426,7 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let m = videoScrollMonitor { NSEvent.removeMonitor(m) }
                 videoScrollMonitor = nil
                 videoRescanWork?.cancel(); videoRescanWork = nil
-                videoLocator.releaseAll()
+                videoLocator.reset()
             }
             return
         }

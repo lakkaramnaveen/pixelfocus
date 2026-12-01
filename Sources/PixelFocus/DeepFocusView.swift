@@ -88,7 +88,7 @@ struct DeepFocusView: View {
             Toggle("Turn off Wi-Fi during the session", isOn: $wifiOff)
                 .disabled(WiFi.isOn == nil)
 
-            Text("End early from the menu bar icon (you'll be asked to confirm). Wi-Fi comes back on when the session ends. Force Quit (⌥⌘⎋) and password prompts always work.")
+            Text("To end early, press \(Settings.shared.key(.deepFocus).display) again or use the menu bar icon (you'll be asked to confirm). The menu bar stays visible during the session. Wi-Fi comes back on when it ends. Force Quit (⌥⌘⎋) and password prompts always work.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 

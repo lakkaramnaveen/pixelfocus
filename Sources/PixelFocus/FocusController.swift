@@ -16,6 +16,10 @@ final class FocusController {
 
     private(set) var isEnabled = false
     private(set) var mode: FocusMode = .follow
+    /// Keep the menu bar lit regardless of the setting (Deep Focus: the way out must stay reachable).
+    var forceMenuBar = false {
+        didSet { if forceMenuBar != oldValue { invalidate() } }
+    }
 
     private let settings: Settings
     private let source = SystemWindowSource()
@@ -152,7 +156,8 @@ final class FocusController {
             hole = result.hole
             needsApply = false
             lastChange = now
-            let rects = MaskLayout.rects(screens: ScreenInfo.current, hole: hole, keepMenuBar: settings.keepMenuBar)
+            let rects = MaskLayout.rects(screens: ScreenInfo.current, hole: hole,
+                                         keepMenuBar: settings.keepMenuBar || forceMenuBar)
             mask.apply(rects: rects, opacity: CGFloat(settings.opacity), blockClicks: settings.blockClicks)
             appliedRects = rects
         }

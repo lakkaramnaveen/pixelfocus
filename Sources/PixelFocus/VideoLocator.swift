@@ -9,8 +9,11 @@ import PixelFocusCore
 /// screen capture would need Screen Recording permission and is far more expensive).
 ///
 /// Chromium-based browsers (Chrome, Edge, Brave, Arc, Electron apps) only build their web
-/// accessibility tree when a client sets `AXManualAccessibility`. That has a CPU/memory cost in
-/// the browser, so we switch it on only while video mode needs it and switch it back off after.
+/// accessibility tree when a client sets `AXManualAccessibility`. We switch it on the first time
+/// video mode needs it and deliberately never switch it off: Chrome doesn't let us read the
+/// attribute, so we can't tell whether a screen reader, password manager or other assistive tool
+/// already relies on it, and turning it off would break that tool. (No CPU difference in Chrome
+/// was measurable either way.)
 ///
 /// All AX calls run on a private serial queue (they are synchronous IPC and can stall on a busy
 /// app); results are delivered on the main queue.
@@ -42,7 +45,8 @@ final class VideoLocator {
     }
 
     private let queue = DispatchQueue(label: "pixelfocus.video-locator", qos: .userInitiated)
-    /// PIDs we switched Chromium accessibility on for (so we only ever undo our own change).
+    /// PIDs we already switched Chromium accessibility on for (so the one-time wait for the tree
+    /// to build happens once per browser process).
     private var manualAXPIDs = Set<pid_t>()   // queue-confined
 
     /// Max nodes visited per scan; a heavy page is ~2–5k nodes and a scan takes ~0.1 s.
@@ -69,16 +73,9 @@ final class VideoLocator {
         }
     }
 
-    /// Undo `AXManualAccessibility` for apps we enabled it on (when video mode ends).
-    func releaseAll() {
-        queue.async { [self] in
-            for pid in manualAXPIDs {
-                AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid),
-                                             "AXManualAccessibility" as CFString, kCFBooleanFalse)
-            }
-            manualAXPIDs.removeAll()
-            cached = nil
-        }
+    /// Video mode ended: drop the cached player (accessibility stays on; see the type comment).
+    func reset() {
+        queue.async { [self] in cached = nil }
     }
 
     // MARK: - Scanning (queue only)

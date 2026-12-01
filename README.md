@@ -42,7 +42,7 @@ For reading a book or deep work on one thing. Press ⌃⌥⌘D, tick the apps yo
 
 - Every other app is hidden as soon as it opens or is switched to, and you're put back in your allowed app. Nothing is quit; hidden apps come back afterwards.
 - Wi-Fi stays off for the whole session (turning it on from Control Center is undone) and comes back on at the end.
-- The blackout can't be turned off mid-session. To stop early, use **End Deep Focus Early…** in the menu-bar icon and confirm.
+- The blackout can't be turned off mid-session. To stop early, press ⌃⌥⌘D again or use **End Deep Focus Early…** in the menu-bar icon (the menu bar stays visible during a session), then confirm.
 - It can't lock you out: password prompts and Force Quit (⌥⌘⎋) always work, and a crashed or restarted session resumes or cleans up after itself.
 
 From the terminal or Shortcuts: `pixelfocus deep-focus 50` (locks to the front app), `pixelfocus deep-focus end`, `pixelfocus://deep-focus?value=25`.
