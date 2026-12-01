@@ -9,6 +9,7 @@
 - **Fix**: turning focus mode off during a crop or power measurement could leave the mask permanently hidden.
 - **Fix**: after a user snooze, the next video never auto-started if nothing re-checked when the first one ended.
 - **Fix**: `pixelfocus:toggle` (no slashes) links failed on macOS 15, because Foundation versions disagree on opaque URLs (caught by CI on an older macOS).
+- **Fix**: `pixelfocus:toggle` (no slashes) links failed on macOS 15, because Foundation versions disagree on opaque URLs (caught by CI on an older macOS).
 - Tests: 54 unit tests (commands, battery parsing, savings model, automation rules) and a 17-check end-to-end smoke test, including real video detection when a video is playing.
 
 ## 1.2.0
