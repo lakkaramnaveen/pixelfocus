@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// One accessibility element that might be (or wrap) a video player.
 ///
@@ -72,12 +73,17 @@ public enum VideoRegionFinder {
     ///    a page-wide "video-page" container never beats the actual player.
     /// 3. Stronger evidence wins (`video` > `hinted` > `frame`); ties go to the larger area.
     public static func best(_ candidates: [VideoCandidate], in window: CGRect) -> CGRect? {
-        let usable: [(c: VideoCandidate, visible: CGRect)] = candidates.compactMap { c in
+        bestIndex(candidates, in: window)?.rect
+    }
+
+    /// Like `best`, plus the winner's index, so callers can cache the element behind it.
+    public static func bestIndex(_ candidates: [VideoCandidate], in window: CGRect) -> (index: Int, rect: CGRect)? {
+        let usable: [(i: Int, c: VideoCandidate, visible: CGRect)] = candidates.enumerated().compactMap { i, c in
             let v = c.frame.intersection(window)
             guard !v.isNull, v.width >= minSize.width, v.height >= minSize.height,
                   aspectRange.contains(v.width / v.height),
                   Geometry.coverage(of: c.frame, in: window) >= 0.5 else { return nil }
-            return (c, v.integral)
+            return (i, c, v.integral)
         }
 
         let innermost = usable.filter { outer in
@@ -92,8 +98,29 @@ public enum VideoRegionFinder {
         return innermost.max { a, b in
             if a.c.kind != b.c.kind { return a.c.kind < b.c.kind }
             return area(a.visible) < area(b.visible)
-        }?.visible
+        }.map { ($0.i, $0.visible) }
     }
 
     private static func area(_ r: CGRect) -> CGFloat { r.width * r.height }
+}
+
+/// How long to wait before re-checking the player's position in video mode.
+///
+/// With a player found, re-checks are cheap (one AX read) and keep the hole on it, so they
+/// stay at `base`. With no player, each check is a full page walk (~100 ms), so the wait
+/// doubles up to `max`. Any user activity in the window (`reset`) makes it responsive again.
+public struct RescanBackoff: Equatable {
+    public var base: TimeInterval = 4
+    public var max: TimeInterval = 32
+    public private(set) var current: TimeInterval = 4
+
+    public init() {}
+
+    /// Records a check's outcome and returns the wait before the next one.
+    public mutating func next(found: Bool) -> TimeInterval {
+        current = found ? base : Swift.min(max, current * 2)
+        return current
+    }
+
+    public mutating func reset() { current = base }
 }

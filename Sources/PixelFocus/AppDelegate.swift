@@ -26,6 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var videoScrollMonitor: Any?
     private var videoRescanWork: DispatchWorkItem?
     private var videoScanInFlight = false
+    private var videoBackoff = RescanBackoff()
+    /// Restricted "Deep Focus" sessions (allowed apps only, optional Wi-Fi off, timed).
+    let deepFocus = DeepFocusController()
+    private var deepFocusWindow: NSWindow?
+    /// Focus mode state before the session, restored when it ends (false for a resumed session).
+    private var focusWasOnBeforeDeepFocus = false
 
     init(launchCommand: Command?) {
         self.launchCommand = launchCommand
@@ -79,7 +85,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         media.onChange = { [weak self] in self?.evaluateAutomation() }
         updateMediaPolling()
 
-        if let cmd = launchCommand {
+        deepFocus.onChange = { [weak self] in self?.deepFocusChanged() }
+        deepFocus.onMessage = { msg in HUD.shared.show(msg, duration: 3) }
+        deepFocus.restore()
+        LoginItem.migrate()
+
+        if deepFocus.isActive {
+            // Resumed session: its blackout matters more than onboarding or launch options.
+            if let cmd = launchCommand { handle(cmd) }
+        } else if let cmd = launchCommand {
             handle(cmd)
         } else if !settings.hasOnboarded {
             showOnboarding()
@@ -98,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ note: Notification) {
+        deepFocus.end()   // restores Wi-Fi; a crash instead is recovered on next launch
         focus.setEnabled(false)
         HotKeyCenter.shared.unregisterAll()
     }
@@ -119,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .pin: togglePin()
         case .crop: startCrop()
         case .video: focusVideo()
+        case .deepFocus: deepFocus.isActive ? showDeepFocusRemaining() : showDeepFocus()
         case .quit: quit()
         }
     }
@@ -138,13 +154,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .follow: followFocus()
         case .crop: startCrop()
         case .video: focusVideo()
+        case .deepFocus(let minutes):
+            if deepFocus.isActive { showDeepFocusRemaining() }
+            else if let minutes { startDeepFocusWithFrontmostApp(minutes: minutes) }
+            else { showDeepFocus() }
+        case .deepFocusEnd: deepFocus.end(message: "Deep Focus ended")
+        case .login(let on):
+            if let err = LoginItem.set(on) { HUD.shared.show("Open at Login: \(err)", duration: 4) }
+            else if LoginItem.needsApproval { LoginItem.openSystemSettings() }
+            menu.refresh()
         case .settings: showSettings()
         case .measure: measurePower()
         case .darkness(let d): settings.opacity = d
         case .autoVideo(let m): settings.autoVideo = m
         case .status:
+            var status = focus.statusDescription
+            if deepFocus.isActive { status += " · deep focus, \(deepFocus.remainingText ?? "")" }
             DistributedNotificationCenter.default().postNotificationName(
-                Notify.reply, object: focus.statusDescription, userInfo: nil, deliverImmediately: true)
+                Notify.reply, object: status, userInfo: nil, deliverImmediately: true)
         case .quit: quit()
         case .uninstall: LoginItem.set(false); quit()
         }
@@ -152,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every *user-initiated* on/off goes through here so automation knows not to fight it.
     func userSetEnabled(_ on: Bool) {
+        if !on && deepFocus.isActive { showDeepFocusRemaining(); return }
         automation.userSetEnabled(on, onBattery: power.onBattery)
         guard on != focus.isEnabled else { return }
         if on {
@@ -169,6 +197,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func quit() {
+        if deepFocus.isActive {
+            guard confirmEndDeepFocus(action: "Quit PixelFocus") else { return }
+        }
         focus.setEnabled(false)
         NSApp.terminate(nil)
     }
@@ -229,6 +260,85 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - Deep Focus
+
+    @objc func showDeepFocus() {
+        guard !deepFocus.isActive else { showDeepFocusRemaining(); return }
+        // Remember what the user was in before our window takes focus; it's the natural default.
+        let front = NSWorkspace.shared.frontmostApplication
+        let preferred = front?.processIdentifier == getpid() ? nil : front?.bundleIdentifier
+        deepFocusWindow?.close()
+        let view = DeepFocusView(
+            apps: AppChoice.running(preferred: preferred), preselected: preferred,
+            minutes: settings.deepFocusMinutes, wifiOff: settings.deepFocusWiFiOff,
+            onStart: { [weak self] allowed, minutes, wifiOff in
+                guard let self else { return }
+                self.settings.deepFocusMinutes = minutes ?? 0
+                self.settings.deepFocusWiFiOff = wifiOff
+                self.deepFocusWindow?.close()
+                self.startDeepFocus(allowed: allowed, minutes: minutes, wifiOff: wifiOff)
+            },
+            onCancel: { [weak self] in self?.deepFocusWindow?.close() })
+        deepFocusWindow = makeWindow("Deep Focus", view)
+        NSApp.activate(ignoringOtherApps: true)
+        deepFocusWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// CLI / URL / Shortcuts: `pixelfocus deep-focus 50` locks to whatever app is in front.
+    private func startDeepFocusWithFrontmostApp(minutes: Int) {
+        guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
+              let id = front.bundleIdentifier else {
+            hint("Bring the app you want to use to the front first")
+            return
+        }
+        startDeepFocus(allowed: [id], minutes: minutes, wifiOff: settings.deepFocusWiFiOff)
+    }
+
+    private func startDeepFocus(allowed: [String], minutes: Int?, wifiOff: Bool) {
+        automationTimer?.invalidate(); automationTimer = nil
+        focusWasOnBeforeDeepFocus = focus.isEnabled
+        deepFocus.start(allowedBundleIDs: allowed, minutes: minutes, wifiOff: wifiOff)
+        focus.setMode(.follow)   // only allowed apps can be in front, so "follow" keeps them lit
+        let names = allowed.compactMap { id in
+            NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == id }?.localizedName
+        }
+        HUD.shared.show("Deep Focus · \(names.joined(separator: ", ")) · \(deepFocus.remainingText ?? "")"
+                        + (deepFocus.session?.wifiOff == true ? " · Wi-Fi off" : ""), duration: 3)
+    }
+
+    @objc func endDeepFocusEarly() {
+        guard deepFocus.isActive, confirmEndDeepFocus(action: "End Now") else { return }
+        deepFocus.end(message: "Deep Focus ended")
+    }
+
+    private func showDeepFocusRemaining() {
+        HUD.shared.show("Deep Focus · \(deepFocus.remainingText ?? "") · end it from the menu bar icon", duration: 2.5)
+    }
+
+    /// Deliberate friction: ending early needs a confirmation in a real dialog.
+    private func confirmEndDeepFocus(action: String) -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = "End Deep Focus early?"
+        a.informativeText = "You have \(deepFocus.remainingText ?? "time") left. Staying with it is usually worth it."
+        a.addButton(withTitle: "Keep Focusing")
+        a.addButton(withTitle: action)
+        a.window.level = Levels.hud
+        return a.runModal() == .alertSecondButtonReturn
+    }
+
+    private func deepFocusChanged() {
+        if !deepFocus.isActive {
+            // Session over: put focus mode back how it was, then hand control back to automation.
+            if !focusWasOnBeforeDeepFocus { focus.setEnabled(false) }
+            focusWasOnBeforeDeepFocus = false
+            evaluateAutomation()
+        } else if !focus.isEnabled {
+            focus.setMode(.follow)
+        }
+        menu.refresh()
+    }
+
     // MARK: - Video focus
 
     @objc func focusVideoFromMenu() { focusVideo() }
@@ -256,7 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // automation and the menu; the scan then narrows the hole to the player (~0.1 s).
         focus.setMode(.video(window: front.id, rect: nil))
         videoScanInFlight = true
-        videoLocator.locate(pid: target, windows: windows) { [weak self] hit in
+        videoLocator.locate(pid: target, windows: windows, fullScan: true) { [weak self] hit in
             guard let self else { return }
             self.videoScanInFlight = false
             guard self.focus.isEnabled, case .video(front.id, _) = self.focus.mode else { return }
@@ -271,18 +381,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Re-locates the player in the current video window (page scrolled, resized, navigated).
-    private func rescanVideo() {
-        guard focus.isEnabled, case .video(let id, let current) = focus.mode, !videoScanInFlight,
-              let win = focus.windowInfo(id: id) else { return }
+    private func rescanVideo(fullScan: Bool = false) {
+        guard focus.isEnabled, case .video(let id, let current) = focus.mode else { return }
+        guard !videoScanInFlight else { return }   // its completion schedules the next check
+        guard let win = focus.windowInfo(id: id) else {
+            // Window minimized or on another Space: keep checking, ever more slowly.
+            scheduleVideoRescan(after: videoBackoff.next(found: false))
+            return
+        }
         videoScanInFlight = true
-        videoLocator.locate(pid: win.pid, windows: [win]) { [weak self] hit in
+        videoLocator.locate(pid: win.pid, windows: [win], fullScan: fullScan) { [weak self] hit in
             guard let self else { return }
             self.videoScanInFlight = false
             // The user may have switched modes while we were scanning.
             guard self.focus.isEnabled, case .video(id, _) = self.focus.mode else { return }
             let rel = hit.map { Geometry.relative($0.rect, to: win.frame) }
             if !Self.nearlyEqual(rel, current) { self.focus.setMode(.video(window: id, rect: rel)) }
+            self.scheduleVideoRescan(after: self.videoBackoff.next(found: hit != nil))
         }
+    }
+
+    /// One-shot, so the interval can follow `RescanBackoff`.
+    private func scheduleVideoRescan(after delay: TimeInterval) {
+        videoRefreshTimer?.invalidate()
+        let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            self?.videoRefreshTimer = nil
+            self?.rescanVideo()
+        }
+        t.tolerance = delay * 0.25
+        RunLoop.main.add(t, forMode: .common)
+        videoRefreshTimer = t
     }
 
     /// Runs only while video mode is on: a slow periodic rescan, plus a quick one after the user
@@ -302,11 +430,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        if videoRefreshTimer == nil {
-            let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.rescanVideo() }
-            t.tolerance = 1
-            RunLoop.main.add(t, forMode: .common)
-            videoRefreshTimer = t
+        if videoRefreshTimer == nil && !videoScanInFlight {
+            videoBackoff.reset()
+            scheduleVideoRescan(after: videoBackoff.current)
         }
         if videoScrollMonitor == nil {
             videoScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseUp]) { [weak self] e in
@@ -314,7 +440,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       let win = self.focus.windowInfo(id: id), win.frame.contains(NSEvent.mouseLocation) else { return }
                 if e.type == .scrollWheel, rect != nil { self.focus.setMode(.video(window: id, rect: nil)) }
                 self.videoRescanWork?.cancel()
-                let work = DispatchWorkItem { [weak self] in self?.rescanVideo() }
+                // A click may have switched tabs: re-read the page. A scroll only moves the player.
+                let full = e.type == .leftMouseUp
+                self.videoBackoff.reset()
+                let work = DispatchWorkItem { [weak self] in self?.rescanVideo(fullScan: full) }
                 self.videoRescanWork = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
             }
@@ -354,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Runs the automation policy with fresh inputs and applies its decision.
     private func evaluateAutomation() {
         automationTimer?.invalidate(); automationTimer = nil
+        guard !deepFocus.isActive else { return }   // the session owns the screen until it ends
         let video = settings.autoVideo == .off ? nil : media.videoApp()
         let (action, recheckAt) = automation.evaluate(
             videoPID: video?.processIdentifier, onBattery: power.onBattery,

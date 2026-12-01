@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.6.0
+- **Restarts itself after a crash.** "Open at Login" is now a per-user launch agent (`~/Library/LaunchAgents/com.pixelfocus.app.login.plist`, `KeepAlive` on crash only). A crash (verified with `kill -SEGV`) is back within 1–7 s, which matters most mid-Deep Focus; a normal quit is respected. Opening the app from Finder hands it over to the agent, so it's protected however it was started, and if launchd can't start it the app simply keeps running. Existing login items migrate automatically on first launch. New CLI command: `pixelfocus login on|off`.
+  - Why not `SMAppService.agent`: it pins the job to the code signature it was registered with, and ad-hoc builds change signature every build, so after an update launchd refused to start it (`EX_CONFIG`). Found while testing an update; never released.
+- **Video mode is about 800× cheaper per check.** It remembers the player element and re-reads only its frame (0.1 ms instead of a ~80 ms page walk). A full scan still runs after a click (it may switch tabs) and every 30 s.
+- **Fix**: with two windows of the same size (e.g. both maximized), video mode could scan the wrong window. Windows are now matched exactly by window id.
+- **Less polling**: video checks back off up to 32 s when there's no player; window checks drop to 1.5 s after a minute of no changes.
+- Measured cost (`make energy`): 0% CPU with focus off; about 0.5% with focus on, in video mode or in Deep Focus; idle wakeups ≈ 0/s.
+- Verified: no leaks from PixelFocus code (`leaks`, after 75 on/pin/follow/video/off cycles; the only leaked memory is ~26 KB of Apple's own App Intents XPC objects, and it doesn't grow); no Address or Thread Sanitizer reports in the full app or the tests.
+- **Developers**: `make setup | test | sanitize | run | smoke | energy | install`, a CONTRIBUTING guide, `.editorconfig`, a `SANITIZE=` build option, and sanitizer runs in CI.
+- **Scripts**: the smoke test and energy script now fully restore your settings (`defaults import` merges, so the domain is cleared first) and restart your installed copy afterwards.
+- **Uninstall** removes the login agent even when the app isn't running.
+
+## 1.5.0
+- **Deep Focus** (⌃⌥⌘D, menu, `pixelfocus deep-focus [minutes|end]`, `pixelfocus://deep-focus?value=50`): a restricted session for reading or studying. Choose the allowed apps (the current one is preselected), a duration (25 / 50 / 90 min / until you end it), and whether Wi-Fi goes off.
+  - Any other app is hidden the moment it activates or launches (⌘-Tab, Dock, Spotlight), and you're returned to your allowed app. Nothing is quit, so nothing is lost; hidden apps come back when the session ends.
+  - Wi-Fi is switched off and kept off (switching it back on from Control Center is undone within 5 s). It's turned back on at the end, but only if it was on before.
+  - Turning focus mode off, double-clicking the black and the quit shortcut are refused during a session; ending early is in the menu, behind a confirmation.
+  - If every allowed app gets quit, the first one is relaunched instead of leaving a black screen.
+  - Safe by design: password prompts, Force Quit (⌥⌘⎋) and other system UI always work. The session is saved, so after a crash or restart it resumes, or ends and restores Wi-Fi if time is up.
+- Tests: 71 unit tests; smoke test covers Deep Focus.
+
 ## 1.4.0
 - **Focus on Video** (⌃⌥⌘V, menu, `pixelfocus video`, `pixelfocus://video`): lights *only the video player*, not the whole browser window. On a typical watch page the player is half the window or less (about 50% in the test page), so that much more of the screen goes black than with pinning. Works in Safari and Chromium browsers (Chrome, Edge, Brave, Arc) and on embedded players in iframes.
 - The lit area **follows the player**: it re-checks every 4 s and right after you scroll or click in that window, showing the whole window while you scroll so the video is never hidden.

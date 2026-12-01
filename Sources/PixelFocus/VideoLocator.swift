@@ -14,6 +14,12 @@ import PixelFocusCore
 ///
 /// All AX calls run on a private serial queue (they are synchronous IPC and can stall on a busy
 /// app); results are delivered on the main queue.
+/// Window-server id of an AX window. Private but long-stable SPI (used by Rectangle, yabai,
+/// AltTab…); the only exact way to pair AX windows with CGWindowList windows, since frames
+/// alone are ambiguous (two maximized windows share one frame). We fall back to frames if it fails.
+@_silgen_name("_AXUIElementGetWindow")
+private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
 final class VideoLocator {
     struct Hit: Equatable {
         var windowID: UInt32
@@ -42,12 +48,22 @@ final class VideoLocator {
     /// Max nodes visited per scan; a heavy page is ~2–5k nodes and a scan takes ~0.1 s.
     private let nodeBudget = 8000
 
+    /// The player element found by the last full scan. Re-reading its frame costs one AX call
+    /// (~1 ms) instead of a full tree walk (~100 ms), which keeps video mode cheap. Queue-confined.
+    private var cached: (pid: pid_t, windowID: UInt32, element: AXUIElement, kind: VideoCandidate.Kind)?
+    private var lastFullScan = Date.distantPast
+    /// Even while the cached player stays valid, re-check the whole page this often, in case
+    /// another (bigger) player appeared.
+    private let fullScanEvery: TimeInterval = 30
+
     /// Looks for a player in `windows` (front-to-back, AppKit coordinates, all owned by `pid`).
     /// Delivers the first window's best player, or nil.
-    func locate(pid: pid_t, windows: [WindowInfo], completion: @escaping (Hit?) -> Void) {
+    /// `fullScan` skips the cached-element shortcut (e.g. after a click, which may switch tabs).
+    func locate(pid: pid_t, windows: [WindowInfo], fullScan: Bool = false, completion: @escaping (Hit?) -> Void) {
         guard Self.isTrusted, !windows.isEmpty else { completion(nil); return }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         queue.async { [self] in
+            if fullScan { cached = nil }
             let hit = scan(pid: pid, windows: windows, primaryHeight: primaryHeight)
             DispatchQueue.main.async { completion(hit) }
         }
@@ -61,12 +77,16 @@ final class VideoLocator {
                                              "AXManualAccessibility" as CFString, kCFBooleanFalse)
             }
             manualAXPIDs.removeAll()
+            cached = nil
         }
     }
 
     // MARK: - Scanning (queue only)
 
     private func scan(pid: pid_t, windows: [WindowInfo], primaryHeight: CGFloat) -> Hit? {
+        if let hit = quickRefresh(pid: pid, windows: windows, primaryHeight: primaryHeight) { return hit }
+        cached = nil
+        lastFullScan = Date()
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         if !manualAXPIDs.contains(pid),
@@ -77,30 +97,47 @@ final class VideoLocator {
         }
 
         let axWindows = (copy(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        let framed = axWindows.compactMap { w -> (AXUIElement, CGRect)? in
-            guard let f = frame(of: w) else { return nil }
-            return (w, Geometry.cgToAppKit(f, primaryHeight: primaryHeight))
+        let indexed = axWindows.map { w -> (element: AXUIElement, id: CGWindowID?, frame: CGRect?) in
+            var id: CGWindowID = 0
+            let gotID = _AXUIElementGetWindow(w, &id) == .success && id != 0
+            return (w, gotID ? id : nil, frame(of: w).map { Geometry.cgToAppKit($0, primaryHeight: primaryHeight) })
         }
 
         for win in windows {
-            // Match AX windows to window-server windows by frame (AX has no public window id).
-            guard let ax = framed.first(where: { Self.close($0.1, win.frame) })?.0 else { continue }
+            // Exact match by window id; frame match only for windows whose id we couldn't read.
+            let ax = indexed.first(where: { $0.id == win.id })?.element
+                ?? indexed.first(where: { $0.id == nil && $0.frame.map { Self.close($0, win.frame) } == true })?.element
+            guard let ax else { continue }
             var candidates: [VideoCandidate] = []
+            var elements: [AXUIElement] = []
             var budget = nodeBudget
             walk(ax, webDepth: 0, windowCG: Self.toCG(win.frame, primaryHeight: primaryHeight),
-                 primaryHeight: primaryHeight, budget: &budget, into: &candidates)
-            if let rect = VideoRegionFinder.best(candidates, in: win.frame) {
-                return Hit(windowID: win.id, rect: rect)
+                 primaryHeight: primaryHeight, budget: &budget, into: &candidates, elements: &elements)
+            if let best = VideoRegionFinder.bestIndex(candidates, in: win.frame) {
+                cached = (pid, win.id, elements[best.index], candidates[best.index].kind)
+                return Hit(windowID: win.id, rect: best.rect)
             }
         }
         return nil
+    }
+
+    /// Re-reads the cached player's frame. nil = cache missing, stale or due for a full scan.
+    private func quickRefresh(pid: pid_t, windows: [WindowInfo], primaryHeight: CGFloat) -> Hit? {
+        guard let c = cached, c.pid == pid, Date().timeIntervalSince(lastFullScan) < fullScanEvery,
+              let win = windows.first(where: { $0.id == c.windowID }) else { return nil }
+        AXUIElementSetMessagingTimeout(c.element, 0.25)
+        guard let f = frame(of: c.element) else { return nil }   // element gone (navigation, tab switch)
+        // Same validity rules as a full scan (size, shape, mostly on screen).
+        let candidate = VideoCandidate(frame: Geometry.cgToAppKit(f, primaryHeight: primaryHeight), kind: c.kind)
+        guard let rect = VideoRegionFinder.best([candidate], in: win.frame) else { return nil }
+        return Hit(windowID: win.id, rect: rect)
     }
 
     private static let attrs = [kAXRoleAttribute, kAXRoleDescriptionAttribute, kAXPositionAttribute,
                                 kAXSizeAttribute, kAXChildrenAttribute, "AXDOMClassList", "AXDOMIdentifier"] as CFArray
 
     private func walk(_ e: AXUIElement, webDepth: Int, windowCG: CGRect, primaryHeight: CGFloat,
-                      budget: inout Int, into out: inout [VideoCandidate]) {
+                      budget: inout Int, into out: inout [VideoCandidate], elements: inout [AXUIElement]) {
         guard budget > 0 else { return }
         budget -= 1
 
@@ -121,10 +158,12 @@ final class VideoLocator {
                 roleDescription: v[1] as? String ?? "", domClasses: v[5] as? [String] ?? [],
                 domIdentifier: v[6] as? String ?? "", webAreaDepth: depth) {
                 out.append(c)
+                elements.append(e)
             }
         }
         for child in (v[4] as? [AXUIElement]) ?? [] {
-            walk(child, webDepth: depth, windowCG: windowCG, primaryHeight: primaryHeight, budget: &budget, into: &out)
+            walk(child, webDepth: depth, windowCG: windowCG, primaryHeight: primaryHeight,
+                 budget: &budget, into: &out, elements: &elements)
         }
     }
 

@@ -61,6 +61,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         video.toolTip = "Light only the playing video player"
         menu.addItem(video)
 
+        menu.addItem(.separator())
+        if app.deepFocus.isActive {
+            let info = NSMenuItem(title: "Deep Focus · \(app.deepFocus.remainingText ?? "")", action: nil, keyEquivalent: "")
+            info.isEnabled = false
+            menu.addItem(info)
+            menu.addItem(item("End Deep Focus Early…", #selector(AppDelegate.endDeepFocusEarly)))
+        } else {
+            let df = item("Deep Focus…", #selector(AppDelegate.showDeepFocus), s.key(.deepFocus))
+            df.toolTip = "Only chosen apps, no Wi-Fi, for a set time"
+            menu.addItem(df)
+        }
+
         addPowerItems(to: menu, app: app)
 
         menu.addItem(.separator())

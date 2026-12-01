@@ -1,0 +1,72 @@
+import XCTest
+@testable import PixelFocusCore
+
+final class DeepFocusTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    func session(_ minutes: Int?, wifiOff: Bool = true, wifiWasOn: Bool = true) -> DeepFocusSession {
+        DeepFocusSession(allowedBundleIDs: ["com.apple.iBooksX"], startedAt: t0, minutes: minutes,
+                         wifiOff: wifiOff, wifiWasOn: wifiWasOn)
+    }
+
+    func testTiming() {
+        let s = session(25)
+        XCTAssertFalse(s.isExpired(at: t0.addingTimeInterval(24 * 60)))
+        XCTAssertTrue(s.isExpired(at: t0.addingTimeInterval(25 * 60)))
+        XCTAssertEqual(s.remaining(at: t0.addingTimeInterval(60)), 24 * 60)
+        XCTAssertEqual(s.remaining(at: t0.addingTimeInterval(9999)), 0)
+        let open = session(nil)
+        XCTAssertFalse(open.isExpired(at: .distantFuture))
+        XCTAssertNil(open.remaining(at: t0))
+    }
+
+    func testAllowed() {
+        let s = session(25)
+        XCTAssertTrue(s.allows(bundleID: "com.apple.iBooksX", selfBundleID: "com.pixelfocus.app"))
+        XCTAssertTrue(s.allows(bundleID: "com.pixelfocus.app", selfBundleID: "com.pixelfocus.app"))
+        XCTAssertTrue(s.allows(bundleID: "com.apple.loginwindow", selfBundleID: nil))   // Force Quit stays usable
+        XCTAssertTrue(s.allows(bundleID: "com.apple.SecurityAgent", selfBundleID: nil))
+        XCTAssertTrue(s.allows(bundleID: nil, selfBundleID: nil))
+        XCTAssertFalse(s.allows(bundleID: "com.google.Chrome", selfBundleID: "com.pixelfocus.app"))
+        XCTAssertFalse(s.allows(bundleID: "com.apple.finder", selfBundleID: "com.pixelfocus.app"))
+    }
+
+    func testWiFiRestoreOnlyWhatWeChanged() {
+        XCTAssertTrue(session(25, wifiOff: true, wifiWasOn: true).shouldRestoreWiFi)
+        XCTAssertFalse(session(25, wifiOff: true, wifiWasOn: false).shouldRestoreWiFi)   // was already off
+        XCTAssertFalse(session(25, wifiOff: false, wifiWasOn: true).shouldRestoreWiFi)   // never touched
+    }
+
+    func testCodableRoundTrip() throws {
+        let s = session(50)
+        let back = try JSONDecoder().decode(DeepFocusSession.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back, s)
+    }
+
+    func testFormat() {
+        XCTAssertEqual(DeepFocusSession.format(0), "0 min")
+        XCTAssertEqual(DeepFocusSession.format(30), "< 1 min")
+        XCTAssertEqual(DeepFocusSession.format(23 * 60), "23 min")
+        XCTAssertEqual(DeepFocusSession.format(22 * 60 + 1), "23 min")
+        XCTAssertEqual(DeepFocusSession.format(65 * 60), "1 h 05 min")
+    }
+
+    func testCommands() {
+        XCTAssertEqual(Command(arguments: ["deep-focus"]), .deepFocus(minutes: nil))
+        XCTAssertEqual(Command(arguments: ["deep-focus", "50"]), .deepFocus(minutes: 50))
+        XCTAssertEqual(Command(arguments: ["deep-focus", "end"]), .deepFocusEnd)
+        XCTAssertNil(Command(arguments: ["deep-focus", "0"]))
+        XCTAssertNil(Command(arguments: ["deep-focus", "9999"]))
+        XCTAssertNil(Command(arguments: ["deep-focus", "soon"]))
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=25")!), .deepFocus(minutes: 25))
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=end")!), .deepFocusEnd)
+        for c in [Command.deepFocus(minutes: 90), .deepFocus(minutes: nil), .deepFocusEnd] {
+            XCTAssertEqual(Command(arguments: [c.wireValue]), c)
+        }
+        XCTAssertEqual(HotKeyAction.from(id: 6), .deepFocus)
+        XCTAssertEqual(Command(arguments: ["login", "on"]), .login(true))
+        XCTAssertEqual(Command(arguments: ["login", "off"]), .login(false))
+        XCTAssertNil(Command(arguments: ["login"]))
+        XCTAssertEqual(Command(arguments: [Command.login(true).wireValue]), .login(true))
+    }
+}
