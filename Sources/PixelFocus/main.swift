@@ -1,11 +1,11 @@
 import AppKit
+import PixelFocusCore
 
 // Entry point. The same binary is both the menu-bar app and the `pixelfocus` CLI:
 // with a known command it talks to the running app (or launches it) and exits;
 // otherwise it starts the app.
 
 let bundleID = "com.pixelfocus.app"
-let cliCommands: Set<String> = ["on", "off", "toggle", "pin", "follow", "crop", "settings", "status", "quit", "uninstall"]
 
 func printHelp() {
     print("""
@@ -16,10 +16,16 @@ func printHelp() {
       pin                 pin the current window (stays visible when you click away)
       follow              follow whichever window is focused (default)
       crop                drag to choose exactly which area stays visible
-      settings            open Settings
+      darkness <50-100>   set blackout strength in percent
+      auto-video <off|battery|always>
+                          black out automatically while a video plays
+      measure             measure how many watts focus mode saves (~32 s, on battery)
       status              print "on (follow|pin|crop)", "off" or "not running"
+      settings            open Settings
       quit                quit the app
-      uninstall           remove login item and quit (used by uninstall.sh)
+
+    The same commands work as links, e.g. from the Shortcuts app ("Open URLs"):
+      pixelfocus://on   pixelfocus://crop   pixelfocus://darkness?value=80
 
     Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘Q quit
     Double-click any black area to turn focus mode off.
@@ -32,7 +38,7 @@ func requestStatus() -> String? {
     var reply: String?
     let token = center.addObserver(forName: Notify.reply, object: nil, queue: nil) { reply = $0.object as? String }
     defer { center.removeObserver(token) }
-    center.postNotificationName(Notify.name, object: "status", userInfo: nil, deliverImmediately: true)
+    center.postNotificationName(Notify.name, object: Command.status.wireValue, userInfo: nil, deliverImmediately: true)
     let deadline = Date().addingTimeInterval(2)
     while reply == nil && Date() < deadline {
         RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
@@ -40,52 +46,58 @@ func requestStatus() -> String? {
     return reply
 }
 
+func isAppRunning() -> Bool {
+    NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        .contains { $0.processIdentifier != getpid() }
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
-var launchCommand: String?
+var launchCommand: Command?
 
 if let first = args.first {
     if first == "--launch-cmd" {
-        launchCommand = args.dropFirst().first
+        launchCommand = Command(arguments: Array(args.dropFirst()))
     } else if ["-h", "--help", "help"].contains(first) {
         printHelp(); exit(0)
     } else if ["-v", "--version", "version"].contains(first) {
         print(appVersion); exit(0)
-    } else if cliCommands.contains(first) {
-        let running = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-            .filter { $0.processIdentifier != getpid() }.isEmpty
-        if first == "status" {
-            guard running else { print("not running"); exit(0) }
-            print(requestStatus() ?? "unknown (no reply)")
-            exit(0)
+    } else if !first.hasPrefix("-") {
+        // CLI mode.
+        guard let cmd = Command(arguments: args) else {
+            print("Unknown or invalid command: \(args.joined(separator: " "))\n")
+            printHelp(); exit(2)
         }
-        if running {
-            DistributedNotificationCenter.default().postNotificationName(
-                Notify.name, object: first, userInfo: nil, deliverImmediately: true)
-            print("PixelFocus: \(first)")
-        } else if first == "off" || first == "quit" {
-            print("PixelFocus is not running.")
-        } else {
-            // Launch *this* bundle (not whichever copy Launch Services prefers) and hand it the command.
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            let target = enclosingAppURL.map { ["-n", $0.path] } ?? ["-b", bundleID]
-            p.arguments = target + ["--args", "--launch-cmd", first]
-            try? p.run(); p.waitUntilExit()
-            if p.terminationStatus != 0 { print("Could not launch PixelFocus.app — is it installed?"); exit(1) }
-            print("PixelFocus: launched, \(first)")
+        let running = isAppRunning()
+        switch cmd {
+        case .status:
+            print(running ? (requestStatus() ?? "unknown (no reply)") : "not running")
+        case .off where !running, .quit where !running, .uninstall where !running:
+            print("PixelFocus is not running.")   // nothing to stop; don't launch just to quit
+        default:
+            if running {
+                DistributedNotificationCenter.default().postNotificationName(
+                    Notify.name, object: cmd.wireValue, userInfo: nil, deliverImmediately: true)
+                print("PixelFocus: \(cmd.wireValue)")
+            } else {
+                // Launch *this* bundle (not whichever copy Launch Services prefers) with the command.
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                let target = enclosingAppURL.map { ["-n", $0.path] } ?? ["-b", bundleID]
+                p.arguments = target + ["--args", "--launch-cmd", cmd.wireValue]
+                try? p.run(); p.waitUntilExit()
+                guard p.terminationStatus == 0 else { print("Could not launch PixelFocus.app — is it installed?"); exit(1) }
+                print("PixelFocus: launched, \(cmd.wireValue)")
+            }
         }
         exit(0)
-    } else if !first.hasPrefix("-") {
-        print("Unknown command '\(first)'.\n"); printHelp(); exit(2)
     }
+    // Other "-" flags (e.g. -NSDocumentRevisionsDebugMode from Xcode) fall through to the app.
 }
 
-// Single instance: if already running (e.g. started at login), just ask it to show Settings.
-if Bundle.main.bundleIdentifier == bundleID,
-   NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-       .contains(where: { $0.processIdentifier != getpid() }) {
+// Single instance: if already running (e.g. started at login), forward and exit.
+if Bundle.main.bundleIdentifier == bundleID, isAppRunning() {
     DistributedNotificationCenter.default().postNotificationName(
-        Notify.name, object: launchCommand ?? "settings", userInfo: nil, deliverImmediately: true)
+        Notify.name, object: (launchCommand ?? .settings).wireValue, userInfo: nil, deliverImmediately: true)
     exit(0)
 }
 

@@ -29,11 +29,22 @@ From a clone: `./install.sh`. To remove everything: `./uninstall.sh`.
 
 Everything is also in the menu-bar icon. All shortcuts can be changed in **Settings**.
 
+### Smart automation
+
+- **Video plays → focus on.** When Chrome, Safari, IINA, VLC or another app plays a video, PixelFocus keeps that window lit and blacks out the rest. It turns off 20 s after the video stops. Default: only on battery. Turning it off yourself pauses this until that video ends.
+- **On battery → focus on** (optional).
+
+### Power savings meter
+
+The menu shows live battery draw, **measured** savings ("Saving ≈ 4.1 W · +38 min battery") and Wh saved today. To measure, unplug, play a video, and choose **Measure Power Savings…**. It switches the black on and off for about 32 s and compares battery draw under the same workload.
+
 ### Settings
 
 - Open at login
 - Turn on focus mode automatically when the app starts
+- Black out automatically when a video plays (Off / On battery / Always)
 - Turn on automatically on battery, off when plugged in
+- Measure power savings; view Wh saved today and in total
 - Keep the menu bar visible (clock, battery, Wi-Fi)
 - Darkness (50–100%)
 - Margin around the focused window
@@ -47,7 +58,20 @@ Everything is also in the menu-bar icon. All shortcuts can be changed in **Setti
 ```bash
 pixelfocus on | off | toggle
 pixelfocus pin | follow | crop
+pixelfocus darkness 80
+pixelfocus auto-video off | battery | always
+pixelfocus measure
 pixelfocus settings | status | quit | --version
+```
+
+### Shortcuts, Raycast, Alfred, Stream Deck
+
+Every command is also a link, so you can use **Open URLs** in the Shortcuts app (or a Focus-mode automation):
+
+```
+pixelfocus://on        pixelfocus://off        pixelfocus://toggle
+pixelfocus://pin       pixelfocus://crop       pixelfocus://measure
+pixelfocus://darkness?value=80                 pixelfocus://auto-video?value=always
 ```
 
 If the app isn't running, `pixelfocus on` starts it.
@@ -67,7 +91,7 @@ Everything runs in user space. It never touches firmware or system settings, and
 ## Develop
 
 ```bash
-swift test                 # 29 unit tests over the pure core
+swift test                 # 54 unit tests over the pure core
 scripts/smoke-test.sh      # end-to-end against the real app (briefly blacks out the screen)
 ./build.sh          # build/PixelFocus.app   (UNIVERSAL=1 for arm64+x86_64)
 swift scripts/make-icon.swift   # regenerate the app icon

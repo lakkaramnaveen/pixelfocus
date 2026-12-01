@@ -80,6 +80,8 @@ func keyLabel(_ e: NSEvent) -> String {
 
 struct SettingsView: View {
     @ObservedObject var settings = Settings.shared
+    @ObservedObject var meter: PowerMeter
+    var measure: () -> Void
     /// Mirrors SMAppService status; re-read on appear since it can change in System Settings.
     @State private var loginStatus = LoginItem.isEnabled
     @State private var loginError: String?
@@ -103,8 +105,38 @@ struct SettingsView: View {
                 }
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
                 Toggle("Turn on focus mode when PixelFocus starts", isOn: $settings.enableOnLaunch)
-                Toggle("Turn on automatically on battery, off when plugged in", isOn: $settings.autoOnBattery)
                 Toggle("Show on-screen hints", isOn: $settings.showHints)
+            }
+
+            Section("Automation") {
+                Picker("Black out when a video plays", selection: $settings.autoVideo) {
+                    ForEach(AutoVideoMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text("Keeps the player window lit and turns off 20 s after the video stops. Turning focus mode off yourself pauses this until the video ends.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Turn on whenever on battery, off when plugged in", isOn: $settings.autoOnBattery)
+            }
+
+            if PowerMeter.hasBattery {
+                Section("Power savings") {
+                    if let w = meter.model.wattsPerFullCoverage {
+                        LabeledContent("Measured saving", value: String(format: "%.1f W at full blackout", w))
+                    } else {
+                        Text("Not measured yet. Unplug, play a video, and click Measure.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let last = meter.lastMeasurement { Text(last).font(.caption).foregroundStyle(.secondary) }
+                    LabeledContent("Saved today", value: String(format: "%.2f Wh", meter.savedTodayWh))
+                    LabeledContent("Saved in total", value: String(format: "%.2f Wh", meter.model.totalSavedWh))
+                    HStack {
+                        Button(meter.isMeasuring ? "Measuring…" : "Measure (~32 s)") { measure() }
+                            .disabled(meter.isMeasuring)
+                        Spacer()
+                        Button("Reset") { meter.resetStats() }
+                    }
+                    Text("Savings depend on brightness and content; re-measure after big changes.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             Section("Blackout") {
@@ -151,8 +183,9 @@ struct SettingsView: View {
 // MARK: - Onboarding
 
 struct OnboardingView: View {
-    var onDone: (_ openAtLogin: Bool, _ tryNow: Bool) -> Void
+    var onDone: (_ openAtLogin: Bool, _ autoVideo: Bool, _ tryNow: Bool) -> Void
     @State private var openAtLogin = true
+    @State private var autoVideo = true
     @ObservedObject var settings = Settings.shared
 
     var body: some View {
@@ -174,10 +207,11 @@ struct OnboardingView: View {
             Text("PixelFocus lives in your menu bar. Black pixels let the mini-LED display switch off its backlight zones, which saves battery.")
                 .font(.callout).foregroundStyle(.secondary)
             Toggle("Open PixelFocus at login", isOn: $openAtLogin)
+            Toggle("Black out automatically when a video plays on battery", isOn: $autoVideo)
             HStack {
                 Spacer()
-                Button("Done") { onDone(openAtLogin, false) }
-                Button("Try it now") { onDone(openAtLogin, true) }.keyboardShortcut(.defaultAction)
+                Button("Done") { onDone(openAtLogin, autoVideo, false) }
+                Button("Try it now") { onDone(openAtLogin, autoVideo, true) }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(26)

@@ -23,6 +23,7 @@ final class FocusController {
     private let policy = PollingPolicy()
 
     private var hole: CGRect?
+    private var appliedRects: [CGRect] = []
     private var needsApply = true
     private var timer: Timer?
     private var mouseMonitor: Any?
@@ -60,6 +61,9 @@ final class FocusController {
     func setEnabled(_ on: Bool) {
         guard on != isEnabled else { return }
         isEnabled = on
+        // A fresh on/off always starts unsuspended, so an interrupted crop or power
+        // measurement can never leave the mask stuck hidden.
+        suspended = false
         if on {
             installMouseMonitor()
             invalidate()
@@ -69,6 +73,7 @@ final class FocusController {
             mask.hide()
             mode = .follow
             hole = nil
+            appliedRects = []
         }
         onStateChange?()
     }
@@ -100,6 +105,17 @@ final class FocusController {
         invalidate()
     }
 
+    /// Fraction of the built-in display that is currently black, weighted by darkness (0…1).
+    var builtInCoverage: Double {
+        guard isActive, let screen = NSScreen.builtIn else { return 0 }
+        return MaskLayout.coverage(of: appliedRects, on: screen.frame) * settings.opacity
+    }
+
+    /// The main window of a given app (used to pin a video player).
+    func mainWindow(ofPID pid: Int32) -> WindowInfo? {
+        WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
+    }
+
     /// The window the user is focused on (never ours), used to pin.
     func focusedWindow() -> WindowInfo? {
         guard let pid = source.frontmostPID, pid != getpid() else { return nil }
@@ -129,6 +145,7 @@ final class FocusController {
             lastChange = now
             let rects = MaskLayout.rects(screens: ScreenInfo.current, hole: hole, keepMenuBar: settings.keepMenuBar)
             mask.apply(rects: rects, opacity: CGFloat(settings.opacity), blockClicks: settings.blockClicks)
+            appliedRects = rects
         }
         if modeChanged { onStateChange?() }
     }

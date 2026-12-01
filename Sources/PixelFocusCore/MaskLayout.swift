@@ -23,4 +23,15 @@ public enum MaskLayout {
             return Geometry.maskRects(screen: area, hole: snapped)
         }
     }
+
+    /// Fraction (0…1) of `screen` covered by `rects` (rects never overlap each other).
+    public static func coverage(of rects: [CGRect], on screen: CGRect) -> Double {
+        let total = screen.width * screen.height
+        guard total > 0 else { return 0 }
+        let covered = rects.reduce(0.0) { acc, r in
+            let i = r.intersection(screen)
+            return i.isNull ? acc : acc + i.width * i.height
+        }
+        return Double(min(1, covered / total))
+    }
 }

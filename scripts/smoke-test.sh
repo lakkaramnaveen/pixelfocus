@@ -6,6 +6,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 APP="${1:-build/PixelFocus.app}"
+APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"   # open -a needs an absolute path
 BIN="$APP/Contents/MacOS/PixelFocus"
 PASS=0; FAIL=0
 
@@ -25,7 +26,13 @@ SWIFT
 
 echo "PixelFocus smoke test ($APP)"
 pkill -x PixelFocus; sleep 0.5
+# The test shares the app's preferences domain: back them up and restore on exit.
+PREFS_BACKUP=$(mktemp)
+defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
+trap 'pkill -x PixelFocus 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"' EXIT
 defaults write com.pixelfocus.app hasOnboarded -bool true   # skip welcome window
+defaults write com.pixelfocus.app autoVideo -string off      # deterministic: no automation
+defaults write com.pixelfocus.app autoOnBattery -bool false
 
 check "version"            "$(cat VERSION)" "$("$BIN" --version)"
 check "status when stopped" "not running"   "$("$BIN" status)"
@@ -42,14 +49,35 @@ S=$("$BIN" status)
 "$BIN" follow >/dev/null; sleep 0.5
 check "follow"             "on (follow)"    "$("$BIN" status)"
 
-defaults write com.pixelfocus.app keepMenuBar -bool true; sleep 0.3
 "$BIN" toggle >/dev/null; sleep 0.5
 check "toggle off"         "off"            "$("$BIN" status)"
 check "mask panes hidden"  "0"              "$(panes)"
-defaults write com.pixelfocus.app keepMenuBar -bool false
 
 "$BIN" toggle >/dev/null; sleep 0.5
 check "toggle on"          "on (follow)"    "$("$BIN" status)"
+
+"$BIN" darkness 80 >/dev/null; sleep 0.5
+check "darkness 80"        "0.8"            "$(defaults read com.pixelfocus.app opacity)"
+check "darkness out of range rejected" "2" "$("$BIN" darkness 20 >/dev/null 2>&1; echo $?)"
+defaults write com.pixelfocus.app opacity -float 1
+
+open -g -a "$APP" "pixelfocus://off"; sleep 1
+check "URL scheme off"     "off"            "$("$BIN" status)"
+open -g -a "$APP" "pixelfocus://on"; sleep 1
+check "URL scheme on"      "on (follow)"    "$("$BIN" status)"
+"$BIN" off >/dev/null; sleep 0.5
+
+# Video automation: only verifiable when a regular app holds a display wake lock right now.
+if pmset -g assertions | grep -q "Video Wake Lock"; then
+  "$BIN" auto-video always >/dev/null
+  sleep 7      # poll (3 s) + start delay (2 s)
+  check "auto-on for playing video" "on (pin)" "$("$BIN" status)"
+  "$BIN" off >/dev/null; sleep 4
+  check "user off is respected (snooze)" "off" "$("$BIN" status)"
+  "$BIN" auto-video off >/dev/null
+else
+  echo "  - video automation skipped (no video playing)"
+fi
 
 "$BIN" quit >/dev/null; sleep 1
 check "quit"               "not running"    "$("$BIN" status)"

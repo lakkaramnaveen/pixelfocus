@@ -8,6 +8,7 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 │                                               │                                │
 │  StatusMenu · SettingsView · OnboardingView · HUD · CropSelector               │
 │  HotKeyCenter (Carbon) · PowerMonitor (IOKit) · LoginItem (SMAppService)       │
+│  MediaMonitor (power assertions) · PowerMeter (AppleSmartBattery)              │
 │                                               ▼                                │
 │                                  FocusController                               │
 │          timers · notifications · mouse monitor · sleep/wake · displays        │
@@ -21,6 +22,9 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 │  WindowSelector which window is "the one you're looking at"                    │
 │  MaskLayout     screens + hole → black rectangles                              │
 │  PollingPolicy  how often to look (adaptive, battery-aware)                    │
+│  AutomationPolicy  when to switch on/off by itself (video, battery, snooze)    │
+│  SavingsModel · BatteryReading  measured watts saved, daily Wh                 │
+│  Command        one parser for CLI, URL scheme and IPC                         │
 │  Geometry · HotKey · FocusMode                                                 │
 └────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -36,6 +40,9 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 | **Carbon `RegisterEventHotKey`** | Global shortcuts without Accessibility permission. |
 | **Pure core behind a `WindowSource` protocol** | All behavioral rules (pin survives minimize, closed target falls back to follow, our own windows don't flash the screen black) are unit-tested with a fake window server. |
 | **One binary = app + CLI** | `pixelfocus on` talks to the running app over a distributed notification, or launches its own bundle. |
+| **Video detection via power assertions** | Players hold a `PreventUserIdleDisplaySleep` / `NoDisplaySleepAssertion` while playing (Chrome: "Video Wake Lock"). Reading them needs no permission. There's no public change notification (the private one was verified not to fire), so it polls every 3 s, and only when automation could act. |
+| **Measured, not guessed, savings** | Panel power depends on the panel, brightness and content, so a calibration A/B-tests the mask under the same workload and normalizes by the black fraction of the built-in display. |
+| **The user always wins** | Automation only undoes what it did itself, and a manual "off" snoozes it until the triggering video or battery session ends. |
 | **`SMAppService` for Open at Login** | Modern API (macOS 13+). No helper app or LaunchAgent plist. |
 
 ## Behavior rules (see `HoleResolver`)
@@ -47,8 +54,8 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 
 ## Testing
 
-- `swift test`: 29 unit tests over the core (resolver rules, window heuristics, layout, polling, geometry, shortcuts).
-- `scripts/smoke-test.sh`: end-to-end against the real app through the CLI, inspecting the window server for mask panels. Runs in CI too.
+- `swift test`: 54 unit tests over the core (resolver rules, window heuristics, layout, polling, geometry, shortcuts).
+- `scripts/smoke-test.sh`: 17 end-to-end checks (incl. URL scheme and, when a video is playing, real video automation) against the real app through the CLI, inspecting the window server for mask panels. Runs in CI too.
 
 ## Known limitations
 

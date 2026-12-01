@@ -52,6 +52,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         crop.state = on && isCrop ? .on : .off
         menu.addItem(crop)
 
+        addPowerItems(to: menu, app: app)
+
         menu.addItem(.separator())
         let darkness = NSMenuItem(title: "Darkness", action: nil, keyEquivalent: "")
         let sub = NSMenu()
@@ -77,6 +79,37 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(item("Welcome Guide", #selector(AppDelegate.showOnboarding)))
         menu.addItem(.separator())
         menu.addItem(item("Quit PixelFocus", #selector(AppDelegate.quit), s.key(.quit)))
+    }
+
+    /// Live battery draw and measured savings (hidden on Macs without a battery).
+    private func addPowerItems(to menu: NSMenu, app: AppDelegate) {
+        guard let r = PowerMeter.read() else { return }
+        let meter = app.meter
+        menu.addItem(.separator())
+        func info(_ t: String) {
+            let i = NSMenuItem(title: t, action: nil, keyEquivalent: "")
+            i.isEnabled = false
+            menu.addItem(i)
+        }
+        if r.onBattery {
+            info(String(format: "Battery draw: %.1f W", r.watts))
+            if let saved = meter.currentSavingsWatts {
+                var line = String(format: "Saving ≈ %.1f W", saved)
+                if let m = SavingsModel.extraMinutes(remainingWh: r.remainingWh, drawWatts: r.watts, savedWatts: saved) {
+                    line += String(format: " · +%.0f min battery", m)
+                }
+                info(line)
+            }
+        } else {
+            info("On power adapter")
+        }
+        let today = meter.savedTodayWh
+        if today >= 0.01 { info(String(format: "Saved today: %.2f Wh", today)) }
+        let measure = item(meter.model.wattsPerFullCoverage == nil ? "Measure Power Savings…" : "Re-measure Power Savings…",
+                           #selector(AppDelegate.measurePower))
+        measure.isEnabled = r.onBattery && !meter.isMeasuring
+        if !r.onBattery { measure.toolTip = "Unplug the charger to measure" }
+        menu.addItem(measure)
     }
 
     /// Menu item that shows `key` as its shortcut (display only; the real shortcut is global).

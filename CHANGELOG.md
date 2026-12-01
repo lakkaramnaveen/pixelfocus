@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0
+- **Auto focus for video**: when a video plays (Chrome, Safari, IINA, VLC… any app holding a display wake lock), PixelFocus turns on, keeps the player's window lit, and turns off 20 s after the video stops. Modes: Off / On battery (default) / Always. Turning it off yourself snoozes it until that video ends. Command-line tools (caffeinate) and menu-bar utilities are ignored.
+- **Power savings meter**: live battery draw in the menu, *measured* watts saved (a ~32 s A/B calibration that toggles the mask under the same workload), estimated extra battery minutes, and Wh saved per day and in total. Only the built-in display counts, since external screens don't run on the battery.
+- **URL scheme** for Shortcuts, Raycast, Alfred and Stream Deck: `pixelfocus://on`, `…/crop`, `…/darkness?value=80`, `…/auto-video?value=always`, etc.
+- **CLI**: `darkness <50-100>`, `auto-video <off|battery|always>`, `measure`. One shared, tested `Command` parser serves the CLI, URLs and IPC.
+- **Fix**: `pixelfocus off`/`quit` reported "not running" while the app was running (Swift `where` clause bound to only the last pattern; caught by a compiler warning).
+- **Fix**: turning focus mode off during a crop or power measurement could leave the mask permanently hidden.
+- **Fix**: after a user snooze, the next video never auto-started if nothing re-checked when the first one ended.
+- Tests: 54 unit tests (commands, battery parsing, savings model, automation rules) and a 17-check end-to-end smoke test, including real video detection when a video is playing.
+
 ## 1.2.0
 - **Architecture**: decision logic moved into a pure `PixelFocusCore` (HoleResolver, WindowSelector, MaskLayout, PollingPolicy), with 29 unit tests and an end-to-end smoke test in CI.
 - **Battery**: adaptive polling (30 Hz only while dragging, about 1.3 Hz idle, none for a fixed crop or while displays sleep). Idle CPU ≈ 0.2%.

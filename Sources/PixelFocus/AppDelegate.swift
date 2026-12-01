@@ -10,17 +10,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var focus = FocusController(settings: settings)
     private let cropper = CropSelector()
     private let power = PowerMonitor()
+    let meter = PowerMeter()
+    private let media = MediaMonitor()
     private var menu: StatusMenu!
     private var cancellables = Set<AnyCancellable>()
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
-    private let launchCommand: String?
-    /// True when focus mode was switched on by "auto on battery", so plugging in only
-    /// turns off what the automation turned on, never a session the user started.
-    private var autoEnabled = false
+    private let launchCommand: Command?
+    /// Decides automatic on/off (video playing, battery). See `AutomationPolicy` for the rules.
+    private var automation: AutomationPolicy
+    private var automationTimer: Timer?
 
-    init(launchCommand: String?) {
+    init(launchCommand: Command?) {
         self.launchCommand = launchCommand
+        automation = AutomationPolicy(videoMode: Settings.shared.autoVideo,
+                                      onBatteryAuto: Settings.shared.autoOnBattery)
     }
 
     // MARK: - Lifecycle
@@ -34,8 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         focus.onDoubleClickBlack = { [weak self] in
             guard let self, self.settings.doubleClickExit else { return }
-            self.focus.setEnabled(false)
+            self.userSetEnabled(false)
         }
+        meter.coverage = { [weak self] in self?.focus.builtInCoverage ?? 0 }
+        meter.isFocusOn = { [weak self] in self?.focus.isEnabled ?? false }
         cropper.windowAt = { [weak self] p in self?.focus.window(at: p) }
 
         HotKeyCenter.shared.handler = { [weak self] in self?.perform($0) }
@@ -47,23 +53,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] in
-                self?.focus.invalidate()
-                self?.menu.refresh()
+                guard let self else { return }
+                self.focus.invalidate()
+                self.menu.refresh()
+                self.automation.videoMode = self.settings.autoVideo
+                self.automation.onBatteryAuto = self.settings.autoOnBattery
+                self.updateMediaPolling()
+                self.evaluateAutomation()
             }.store(in: &cancellables)
 
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(remoteCommand(_:)), name: Notify.name, object: nil)
 
-        power.onChange = { [weak self] onBattery in self?.powerChanged(onBattery: onBattery) }
+        power.onChange = { [weak self] _ in
+            self?.updateMediaPolling()
+            self?.evaluateAutomation()
+        }
         power.start()
+        media.onChange = { [weak self] in self?.evaluateAutomation() }
+        updateMediaPolling()
 
         if let cmd = launchCommand {
-            handle(command: cmd)
+            handle(cmd)
         } else if !settings.hasOnboarded {
             showOnboarding()
-        } else if settings.enableOnLaunch || (settings.autoOnBattery && power.onBattery) {
-            autoEnabled = !settings.enableOnLaunch
-            focus.setEnabled(true)
+        } else if settings.enableOnLaunch {
+            userSetEnabled(true)
+        }
+        evaluateAutomation()
+    }
+
+    /// URL scheme: pixelfocus://on, pixelfocus://darkness?value=80 … (Shortcuts, Raycast, Alfred).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if let cmd = Command(url: url) { handle(cmd) }
+            else { hint("Unknown link: \(url.absoluteString)") }
         }
     }
 
@@ -73,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func stateChanged() {
-        if !focus.isEnabled { autoEnabled = false }
+        meter.focusChanged()
         let level = focus.isEnabled ? Levels.appWindowWhileFocused : .normal
         settingsWindow?.level = level
         onboardingWindow?.level = level
@@ -92,37 +116,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func remoteCommand(_ n: Notification) {
-        handle(command: n.object as? String ?? "toggle")
+        guard let s = n.object as? String, let cmd = Command(arguments: [s]) else { return }
+        handle(cmd)
     }
 
-    private func handle(command: String) {
+    /// Single entry point for the CLI, URL scheme and launch arguments.
+    private func handle(_ command: Command) {
         switch command {
-        case "on": turnOn()
-        case "off": focus.setEnabled(false)
-        case "toggle": toggle()
-        case "pin": if case .pin = focus.mode, focus.isEnabled {} else { togglePin() }
-        case "follow": followFocus()
-        case "crop": startCrop()
-        case "settings": showSettings()
-        case "status":
+        case .on: userSetEnabled(true)
+        case .off: userSetEnabled(false)
+        case .toggle: toggle()
+        case .pin: if case .pin = focus.mode, focus.isEnabled {} else { togglePin() }
+        case .follow: followFocus()
+        case .crop: startCrop()
+        case .settings: showSettings()
+        case .measure: measurePower()
+        case .darkness(let d): settings.opacity = d
+        case .autoVideo(let m): settings.autoVideo = m
+        case .status:
             DistributedNotificationCenter.default().postNotificationName(
                 Notify.reply, object: focus.statusDescription, userInfo: nil, deliverImmediately: true)
-        case "quit": quit()
-        case "uninstall": LoginItem.set(false); quit()
-        default: NSLog("PixelFocus: ignoring unknown command \(command)")
+        case .quit: quit()
+        case .uninstall: LoginItem.set(false); quit()
         }
     }
 
-    private func turnOn() {
-        guard !focus.isEnabled else { return }
-        focus.setEnabled(true)
-        var msg = "Focus on · \(settings.key(.toggle).display) to turn off"
-        if settings.blockClicks && settings.doubleClickExit { msg += " · or double-click black" }
-        hint(msg)
+    /// Every *user-initiated* on/off goes through here so automation knows not to fight it.
+    func userSetEnabled(_ on: Bool) {
+        automation.userSetEnabled(on, onBattery: power.onBattery)
+        guard on != focus.isEnabled else { return }
+        if on {
+            focus.setEnabled(true)
+            var msg = "Focus on · \(settings.key(.toggle).display) to turn off"
+            if settings.blockClicks && settings.doubleClickExit { msg += " · or double-click black" }
+            hint(msg)
+        } else {
+            focus.setEnabled(false)
+        }
     }
 
     @objc func toggle() {
-        focus.isEnabled ? focus.setEnabled(false) : turnOn()
+        userSetEnabled(!focus.isEnabled)
     }
 
     @objc func quit() {
@@ -131,10 +165,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func followFocus() {
+        automation.userSetEnabled(true, onBattery: power.onBattery)
         focus.setMode(.follow)
     }
 
     @objc func togglePin() {
+        automation.userSetEnabled(true, onBattery: power.onBattery)
         if case .pin = focus.mode, focus.isEnabled {
             focus.setMode(.follow)
             hint("Unpinned · following the focused window")
@@ -159,6 +195,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .cancelled:
                 self.focus.resume()
                 if !wasEnabled { self.focus.setEnabled(false) }
+                return
+            default:
+                self.automation.userSetEnabled(true, onBattery: self.power.onBattery)
+            }
+            switch result {
+            case .cancelled:
+                break
             case .window(let w):
                 self.focus.resume()
                 self.focus.setMode(.pin(w.id))
@@ -189,20 +232,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.refresh()
     }
 
-    private func powerChanged(onBattery: Bool) {
-        guard settings.autoOnBattery else { return }
-        if onBattery, !focus.isEnabled {
-            autoEnabled = true
+    // MARK: - Automation
+
+    /// Poll for video playback only when it could change anything.
+    private func updateMediaPolling() {
+        let relevant = settings.autoVideo == .always || (settings.autoVideo == .onBattery && power.onBattery)
+        media.setActive(relevant)
+    }
+
+    /// Runs the automation policy with fresh inputs and applies its decision.
+    private func evaluateAutomation() {
+        automationTimer?.invalidate(); automationTimer = nil
+        let video = settings.autoVideo == .off ? nil : media.videoApp()
+        let (action, recheckAt) = automation.evaluate(
+            videoPID: video?.processIdentifier, onBattery: power.onBattery,
+            isEnabled: focus.isEnabled, now: ProcessInfo.processInfo.systemUptime)
+
+        switch action {
+        case .none:
+            break
+        case .enableForVideo(let pid):
+            if let w = focus.mainWindow(ofPID: pid) { focus.setMode(.pin(w.id)) } else { focus.setEnabled(true) }
+            let name = video?.localizedName ?? "Video"
+            hint("▶︎ \(name) is playing · focus on · \(settings.key(.toggle).display) to turn off")
+        case .enableForBattery:
             focus.setEnabled(true)
-            hint("On battery · focus mode on")
-        } else if !onBattery, autoEnabled {
+            hint("On battery · focus on · \(settings.key(.toggle).display) to turn off")
+        case .disable:
             focus.setEnabled(false)
-            hint("Plugged in · focus mode off")
+            hint(power.onBattery ? "Video ended · focus off" : "Plugged in · focus off")
+        }
+
+        if let at = recheckAt {
+            let delay = max(0.1, at - ProcessInfo.processInfo.systemUptime)
+            let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.evaluateAutomation() }
+            RunLoop.main.add(t, forMode: .common)
+            automationTimer = t
         }
     }
 
-    private func hint(_ s: String) {
-        if settings.showHints { HUD.shared.show(s) }
+    // MARK: - Power
+
+    @objc func measurePower() {
+        guard !meter.isMeasuring else { return }
+        let wasEnabled = focus.isEnabled
+        if !wasEnabled { focus.setEnabled(true) }
+        hint("Measuring power savings for ~\(Int(PowerMeter.totalDuration)) s · keep using your Mac normally", duration: 4)
+        meter.measure(setMask: { [weak self] on in
+            on ? self?.focus.resume() : self?.focus.suspend()
+        }, progress: { [weak self] msg in
+            self?.hint(msg, duration: 3)
+        }, completion: { [weak self] result in
+            guard let self else { return }
+            if !wasEnabled { self.focus.setEnabled(false) }
+            switch result {
+            case .success(let w):
+                var msg = String(format: "Focus mode saves ≈ %.1f W", w)
+                if let r = PowerMeter.read(), let mins = SavingsModel.extraMinutes(
+                    remainingWh: r.remainingWh, drawWatts: max(r.watts - w, 0.6), savedWatts: w) {
+                    msg += String(format: " · ≈ +%.0f min of battery", mins)
+                }
+                HUD.shared.show(msg, duration: 6)
+            case .failure(let e):
+                HUD.shared.show(e.localizedDescription, duration: 5)
+            }
+            self.menu.refresh()
+        })
+    }
+
+    private func hint(_ s: String, duration: TimeInterval = 2.2) {
+        if settings.showHints { HUD.shared.show(s, duration: duration) }
     }
 
     private func reportHotKeyConflicts(_ failed: [HotKeyAction]) {
@@ -224,22 +323,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showSettings() {
-        if settingsWindow == nil { settingsWindow = makeWindow("PixelFocus Settings", SettingsView()) }
+        if settingsWindow == nil {
+            settingsWindow = makeWindow("PixelFocus Settings", SettingsView(meter: meter, measure: { [weak self] in
+                self?.measurePower()
+            }))
+        }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc func showOnboarding() {
         if onboardingWindow == nil {
-            onboardingWindow = makeWindow("Welcome to PixelFocus", OnboardingView { [weak self] login, tryNow in
+            onboardingWindow = makeWindow("Welcome to PixelFocus", OnboardingView { [weak self] login, autoVideo, tryNow in
                 guard let self else { return }
                 self.settings.hasOnboarded = true
+                self.settings.autoVideo = autoVideo ? .onBattery : .off
                 if login != LoginItem.isEnabled { LoginItem.set(login) }
                 self.onboardingWindow?.close()
                 self.menu.refresh()
                 if tryNow {
                     NSApp.hide(nil)   // give focus back to the user's app before blacking out
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.turnOn() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.userSetEnabled(true) }
                 } else {
                     self.hint("PixelFocus is in your menu bar ↗")
                 }
