@@ -18,6 +18,9 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(Command(url: URL(string: "pixelfocus://crop")!), .crop)
         XCTAssertEqual(Command(url: URL(string: "pixelfocus://darkness?value=75")!), .darkness(0.75))
         XCTAssertEqual(Command(url: URL(string: "pixelfocus:toggle")!), .toggle)
+        XCTAssertEqual(Command(url: URL(string: "PixelFocus://ON")!), .on)
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus:darkness?value=90")!), .darkness(0.9))
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://crop/")!), .crop)
         XCTAssertNil(Command(url: URL(string: "https://on")!))
         XCTAssertNil(Command(url: URL(string: "pixelfocus://nope")!))
     }

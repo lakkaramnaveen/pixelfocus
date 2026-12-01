@@ -25,9 +25,17 @@ public enum Command: Equatable {
     /// Parses `pixelfocus://<command>[?value=<n>]` (also accepts `pixelfocus:<command>`).
     public init?(url: URL) {
         guard url.scheme?.lowercased() == "pixelfocus" else { return nil }
-        let name = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
-        let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "value" })?.value
+        // Parse the string directly: Foundation versions disagree on `host`/`path` for opaque
+        // URLs like "pixelfocus:toggle" (macOS 15 returns an empty path, newer ones "toggle").
+        var rest = String(url.absoluteString.dropFirst("pixelfocus:".count))
+        let query = rest.firstIndex(of: "?").map { idx -> String in
+            defer { rest = String(rest[..<idx]) }
+            return String(rest[rest.index(after: idx)...])
+        }
+        let name = rest.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let value = query.flatMap { q in
+            URLComponents(string: "x:?" + q)?.queryItems?.first(where: { $0.name == "value" })?.value
+        }
         self.init(name: name, value: value)
     }
 
