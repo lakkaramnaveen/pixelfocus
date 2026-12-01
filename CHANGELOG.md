@@ -5,6 +5,7 @@
   - Any other app is hidden the moment it activates or launches (⌘-Tab, Dock, Spotlight), and you're returned to your allowed app. Nothing is quit, so nothing is lost; hidden apps come back when the session ends.
   - Wi-Fi is switched off and kept off (switching it back on from Control Center is undone within 5 s). It's turned back on at the end, but only if it was on before.
   - Turning focus mode off, double-clicking the black and the quit shortcut are refused during a session; ending early is in the menu, behind a confirmation.
+  - If every allowed app gets quit, the first one is relaunched instead of leaving a black screen.
   - Safe by design: password prompts, Force Quit (⌥⌘⎋) and other system UI always work. The session is saved, so after a crash or restart it resumes, or ends and restores Wi-Fi if time is up.
 - Tests: 71 unit tests; smoke test covers Deep Focus.
 

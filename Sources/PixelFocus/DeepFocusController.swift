@@ -155,10 +155,18 @@ final class DeepFocusController {
         guard let s = session, Date().timeIntervalSince(lastReturn) > 0.4 else { return }
         lastReturn = Date()
         let running = NSWorkspace.shared.runningApplications
-        guard let target = s.allowedBundleIDs.lazy.compactMap({ id in running.first { $0.bundleIdentifier == id } }).first,
-              let url = target.bundleURL else { return }
-        if target.isActive { return }
-        target.unhide()
+        let url: URL
+        if let target = s.allowedBundleIDs.lazy.compactMap({ id in running.first { $0.bundleIdentifier == id } }).first,
+           let u = target.bundleURL {
+            if target.isActive { return }
+            target.unhide()
+            url = u
+        } else if let u = s.allowedBundleIDs.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
+            // Every allowed app was quit: relaunch the first one rather than leave a black screen.
+            url = u
+        } else {
+            return
+        }
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: cfg)
