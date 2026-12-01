@@ -45,6 +45,9 @@ final class Settings: ObservableObject {
     @Published var keepMenuBar: Bool      { didSet { d.set(keepMenuBar, forKey: "keepMenuBar") } }
     @Published var autoOnBattery: Bool    { didSet { d.set(autoOnBattery, forKey: "autoOnBattery") } }
     @Published var autoVideo: AutoVideoMode { didSet { d.set(autoVideo.rawValue, forKey: "autoVideo") } }
+    /// Light only the video player (not the whole window) when focusing on a video.
+    /// Needs Accessibility permission; without it we fall back to the whole window.
+    @Published var videoOnly: Bool        { didSet { d.set(videoOnly, forKey: "videoOnly") } }
     @Published var hotKeys: [HotKeyAction: HotKey] {
         didSet {
             let raw = Dictionary(uniqueKeysWithValues: hotKeys.map { ($0.key.rawValue, $0.value) })
@@ -57,6 +60,7 @@ final class Settings: ObservableObject {
             "opacity": 1.0, "padding": 0.0, "blockClicks": true, "doubleClickExit": true,
             "showHints": true, "enableOnLaunch": false, "hasOnboarded": false,
             "keepMenuBar": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
+            "videoOnly": true,
         ])
         opacity = d.double(forKey: "opacity")
         padding = d.double(forKey: "padding")
@@ -68,6 +72,7 @@ final class Settings: ObservableObject {
         keepMenuBar = d.bool(forKey: "keepMenuBar")
         autoOnBattery = d.bool(forKey: "autoOnBattery")
         autoVideo = AutoVideoMode(rawValue: d.string(forKey: "autoVideo") ?? "") ?? .onBattery
+        videoOnly = d.bool(forKey: "videoOnly")
 
         var keys = Dictionary(uniqueKeysWithValues: HotKeyAction.allCases.map { ($0, $0.defaultKey) })
         if let data = d.data(forKey: "hotKeys"),
@@ -86,7 +91,7 @@ final class Settings: ObservableObject {
     func resetAll() {
         opacity = 1; padding = 0; blockClicks = true; doubleClickExit = true
         showHints = true; enableOnLaunch = false; keepMenuBar = false; autoOnBattery = false
-        autoVideo = .onBattery
+        autoVideo = .onBattery; videoOnly = true
         resetHotKeys()
     }
 }

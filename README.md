@@ -24,6 +24,7 @@ From a clone: `./install.sh`. To remove everything: `./uninstall.sh`.
 | **Focus** | ⌃⌥⌘B | Turn on or off. Only the frontmost window stays lit, and the lit area follows as you switch windows. |
 | **Pin** | ⌃⌥⌘P | Keep the current window lit even when you click elsewhere. |
 | **Crop** | ⌃⌥⌘C | Drag a rectangle to keep only that area lit (e.g. just the video in a browser tab). Click a window instead to keep all of it. The crop moves with its window. |
+| **Video** | ⌃⌥⌘V | Light *only the video player* (not the whole browser window). The lit area follows the player as you scroll. Needs Accessibility access; without it, the whole window stays lit. |
 | **Quit** | ⌃⌥⌘Q | Quit instantly. |
 | **Exit** | double-click black | Turn focus mode off. |
 
@@ -31,7 +32,7 @@ Everything is also in the menu-bar icon. All shortcuts can be changed in **Setti
 
 ### Smart automation
 
-- **Video plays → focus on.** When Chrome, Safari, IINA, VLC or another app plays a video, PixelFocus keeps that window lit and blacks out the rest. It turns off 20 s after the video stops. Default: only on battery. Turning it off yourself pauses this until that video ends.
+- **Video plays → focus on.** When Chrome, Safari, IINA, VLC or another app plays a video, PixelFocus keeps that window lit and blacks out the rest. With Accessibility access it lights just the player. It turns off 20 s after the video stops. Default: only on battery. Turning it off yourself pauses this until that video ends.
 - **On battery → focus on** (optional).
 
 ### Power savings meter
@@ -44,6 +45,7 @@ The menu shows live battery draw, **measured** savings ("Saving ≈ 4.1 W · +38
 - Turn on focus mode automatically when the app starts
 - Black out automatically when a video plays (Off / On battery / Always)
 - Turn on automatically on battery, off when plugged in
+- Light only the video player during automatic video focus (Accessibility status and a Grant button included)
 - Measure power savings; view Wh saved today and in total
 - Keep the menu bar visible (clock, battery, Wi-Fi)
 - Darkness (50–100%)
@@ -57,7 +59,7 @@ The menu shows live battery draw, **measured** savings ("Saving ≈ 4.1 W · +38
 
 ```bash
 pixelfocus on | off | toggle
-pixelfocus pin | follow | crop
+pixelfocus pin | follow | crop | video
 pixelfocus darkness 80
 pixelfocus auto-video off | battery | always
 pixelfocus measure
@@ -70,7 +72,8 @@ Every command is also a link, so you can use **Open URLs** in the Shortcuts app 
 
 ```
 pixelfocus://on        pixelfocus://off        pixelfocus://toggle
-pixelfocus://pin       pixelfocus://crop       pixelfocus://measure
+pixelfocus://pin       pixelfocus://crop       pixelfocus://video
+pixelfocus://measure
 pixelfocus://darkness?value=80                 pixelfocus://auto-video?value=always
 ```
 
@@ -82,7 +85,7 @@ MacBook Pro **Liquid Retina XDR** displays are mini-LED: the backlight is split 
 
 ## How it works
 
-Black panels tile around the visible area, so that area is a real gap and clicks there behave normally. The panels sit above the menu bar and Dock but below pop-up menus, Spotlight and notifications. Window positions come from the window server, which needs no permission prompts. Polling adapts to what you're doing: fast while you drag windows, about once a second when idle, and none at all for a fixed crop. With focus mode on and idle, it uses about 0.2% CPU.
+Black panels tile around the visible area, so that area is a real gap and clicks there behave normally. The panels sit above the menu bar and Dock but below pop-up menus, Spotlight and notifications. Window positions come from the window server, which needs no permission prompts. Only **Focus on Video** uses the Accessibility API, to find the player inside the page. Polling adapts to what you're doing: fast while you drag windows, about once a second when idle, and none at all for a fixed crop. With focus mode on and idle, it uses about 0.2% CPU.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
@@ -91,13 +94,15 @@ Everything runs in user space. It never touches firmware or system settings, and
 ## Develop
 
 ```bash
-swift test                 # 54 unit tests over the pure core
+swift test                 # 65 unit tests over the pure core
 scripts/smoke-test.sh      # end-to-end against the real app (briefly blacks out the screen)
 ./build.sh          # build/PixelFocus.app   (UNIVERSAL=1 for arm64+x86_64)
 swift scripts/make-icon.swift   # regenerate the app icon
 ```
 
 CI builds and tests every push. Tagging `vX.Y.Z` publishes a release zip.
+
+> **Accessibility after updates:** builds are ad-hoc signed, so macOS treats each new version as a new app. After updating, re-enable PixelFocus in System Settings → Privacy & Security → Accessibility (remove the old entry first if it's listed).
 
 ## License
 

@@ -33,30 +33,32 @@ public struct HotKey: Codable, Equatable, Hashable {
 }
 
 public enum HotKeyAction: String, CaseIterable, Codable {
-    case toggle, pin, crop, quit
+    case toggle, pin, crop, video, quit
 
     public var title: String {
         switch self {
         case .toggle: return "Turn focus mode on/off"
         case .pin:    return "Pin / unpin current window"
         case .crop:   return "Crop visible area"
+        case .video:  return "Focus on the video player"
         case .quit:   return "Quit PixelFocus"
         }
     }
 
     public var id: UInt32 {
-        switch self { case .toggle: return 1; case .pin: return 2; case .crop: return 3; case .quit: return 4 }
+        switch self { case .toggle: return 1; case .pin: return 2; case .crop: return 3; case .quit: return 4; case .video: return 5 }
     }
 
     public static func from(id: UInt32) -> HotKeyAction? { allCases.first { $0.id == id } }
 
-    // Virtual key codes: B=11, P=35, C=8, Q=12
+    // Virtual key codes: B=11, P=35, C=8, Q=12, V=9
     public var defaultKey: HotKey {
         let m = CarbonMods.control | CarbonMods.option | CarbonMods.cmd
         switch self {
         case .toggle: return HotKey(keyCode: 11, modifiers: m, key: "B")
         case .pin:    return HotKey(keyCode: 35, modifiers: m, key: "P")
         case .crop:   return HotKey(keyCode: 8,  modifiers: m, key: "C")
+        case .video:  return HotKey(keyCode: 9,  modifiers: m, key: "V")
         case .quit:   return HotKey(keyCode: 12, modifiers: m, key: "Q")
         }
     }

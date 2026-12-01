@@ -4,13 +4,13 @@ import Foundation
 /// the URL scheme (`pixelfocus://darkness?value=80`, usable from Shortcuts, Raycast, Alfred,
 /// Stream Deck…) and the wire format between the CLI and the running app.
 public enum Command: Equatable {
-    case on, off, toggle, pin, follow, crop, settings, status, measure, quit, uninstall
+    case on, off, toggle, pin, follow, crop, video, settings, status, measure, quit, uninstall
     /// Blackout opacity, 0.5…1.0.
     case darkness(Double)
     /// Video automation mode.
     case autoVideo(AutoVideoMode)
 
-    public static let simpleNames = ["on", "off", "toggle", "pin", "follow", "crop",
+    public static let simpleNames = ["on", "off", "toggle", "pin", "follow", "crop", "video",
                                      "settings", "status", "measure", "quit", "uninstall"]
 
     /// Parses CLI-style input: `["on"]`, `["darkness", "80"]`, or the wire form `["darkness:0.8"]`.
@@ -47,6 +47,7 @@ public enum Command: Equatable {
         case "pin": self = .pin
         case "follow": self = .follow
         case "crop": self = .crop
+        case "video": self = .video
         case "settings", "preferences": self = .settings
         case "status": self = .status
         case "measure": self = .measure

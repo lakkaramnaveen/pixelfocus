@@ -116,6 +116,15 @@ final class FocusController {
         WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
     }
 
+    func windowInfo(id: UInt32) -> WindowInfo? {
+        source.onScreenWindows().first { $0.id == id }
+    }
+
+    /// An app's on-screen, main-sized windows, front to back.
+    func windows(ofPID pid: Int32) -> [WindowInfo] {
+        source.onScreenWindows().filter { $0.pid == pid && WindowSelector.isMainSized($0.frame) }
+    }
+
     /// The window the user is focused on (never ours), used to pin.
     func focusedWindow() -> WindowInfo? {
         guard let pid = source.frontmostPID, pid != getpid() else { return nil }

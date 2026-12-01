@@ -71,7 +71,9 @@ check "URL scheme on"      "on (follow)"    "$("$BIN" status)"
 if pmset -g assertions | grep -q "Video Wake Lock"; then
   "$BIN" auto-video always >/dev/null
   sleep 7      # poll (3 s) + start delay (2 s)
-  check "auto-on for playing video" "on (pin)" "$("$BIN" status)"
+  S=$("$BIN" status)   # "video" when Accessibility is granted, else the whole-window pin fallback
+  [[ "$S" == "on (pin)" || "$S" == "on (video)" ]] && check "auto-on for playing video" ok ok \
+    || check "auto-on for playing video" "on (pin|video)" "$S"
   "$BIN" off >/dev/null; sleep 4
   check "user off is respected (snooze)" "off" "$("$BIN" status)"
   "$BIN" auto-video off >/dev/null

@@ -9,6 +9,10 @@ public enum FocusMode: Equatable {
     /// A user-drawn rectangle. With an anchor window, `rect` is stored relative to that window's
     /// top-left (see `Geometry.relative`) so it moves with the window; without one it's a fixed global rect.
     case crop(anchor: UInt32?, rect: CGRect)
+    /// The video player inside a window. `rect` is relative to the window (like an anchored crop)
+    /// and is refreshed by the app as the page scrolls or resizes; nil means "whole window"
+    /// (player not found yet, or scrolled out of view).
+    case video(window: UInt32, rect: CGRect?)
 
     /// A fixed crop never moves, so it needs no polling.
     public var needsTracking: Bool {
@@ -21,6 +25,7 @@ public enum FocusMode: Equatable {
         case .follow: return "follow"
         case .pin: return "pin"
         case .crop: return "crop"
+        case .video: return "video"
         }
     }
 }
@@ -45,7 +50,7 @@ public struct Resolution: Equatable {
 /// Rules:
 /// - `follow`: the frontmost app's main window. If *we* are frontmost (Settings open, crop
 ///   picker), keep the previous hole so the screen doesn't flash black.
-/// - `pin` / anchored `crop`: track the target window. While it's temporarily hidden
+/// - `pin` / anchored `crop` / `video`: track the target window. While it's temporarily hidden
 ///   (minimized, other Space), fall back to following focus without changing mode. Once it's
 ///   closed for good, switch to `follow` and report `.targetClosed`.
 /// - Fixed `crop`: the stored rect, without touching the window server.
@@ -88,6 +93,10 @@ public struct HoleResolver {
             return track(id) { padded(WindowSelector.attachedFrame(of: $0, in: windows)) }
         case .crop(let anchor?, let rel):
             return track(anchor) { Geometry.absolute(rel, in: $0.frame) }
+        case .video(let id, let rel):
+            return track(id) { w in
+                rel.map { Geometry.absolute($0, in: w.frame) } ?? padded(WindowSelector.attachedFrame(of: w, in: windows))
+            }
         case .crop(nil, let rect):
             return Resolution(hole: rect, mode: mode)   // unreachable; handled above
         }

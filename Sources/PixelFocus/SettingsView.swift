@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import AppKit
 import PixelFocusCore
@@ -117,6 +118,13 @@ struct SettingsView: View {
                 Toggle("Turn on whenever on battery, off when plugged in", isOn: $settings.autoOnBattery)
             }
 
+            Section("Video") {
+                Toggle("Automatic video focus lights only the player, not the whole window", isOn: $settings.videoOnly)
+                Text("\(settings.key(.video).display) (Focus on Video) always lights just the player. Works in Safari, Chrome, Edge, Brave, Arc and most video sites; the lit area follows the player as you scroll.")
+                    .font(.caption).foregroundStyle(.secondary)
+                AccessibilityStatus()
+            }
+
             if PowerMeter.hasBattery {
                 Section("Power savings") {
                     if let w = meter.model.wattsPerFullCoverage {
@@ -232,5 +240,28 @@ struct OnboardingView: View {
                 Text(text).font(.callout).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// Shows whether Accessibility access is granted (needed to find the video player), and
+/// re-checks every second while visible so it flips to "granted" as soon as the user allows it.
+struct AccessibilityStatus: View {
+    @State private var trusted = VideoLocator.isTrusted
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        HStack {
+            Image(systemName: trusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(trusted ? .green : .orange)
+            Text(trusted ? "Accessibility access granted" : "Needs Accessibility access to find the player")
+            Spacer()
+            if !trusted {
+                Button("Grant Access…") {
+                    VideoLocator.requestTrust()
+                    VideoLocator.openAccessibilitySettings()
+                }
+            }
+        }
+        .onReceive(tick) { _ in trusted = VideoLocator.isTrusted }
     }
 }

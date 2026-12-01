@@ -20,6 +20,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Decides automatic on/off (video playing, battery). See `AutomationPolicy` for the rules.
     private var automation: AutomationPolicy
     private var automationTimer: Timer?
+    /// Video mode: finds the player and keeps the lit area on it as the page scrolls.
+    private let videoLocator = VideoLocator()
+    private var videoRefreshTimer: Timer?
+    private var videoScrollMonitor: Any?
+    private var videoRescanWork: DispatchWorkItem?
+    private var videoScanInFlight = false
 
     init(launchCommand: Command?) {
         self.launchCommand = launchCommand
@@ -102,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.level = level
         onboardingWindow?.level = level
         menu.refresh()
+        updateVideoTracking()
     }
 
     // MARK: - Commands (menu, shortcuts, CLI)
@@ -111,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .toggle: toggle()
         case .pin: togglePin()
         case .crop: startCrop()
+        case .video: focusVideo()
         case .quit: quit()
         }
     }
@@ -129,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .pin: if case .pin = focus.mode, focus.isEnabled {} else { togglePin() }
         case .follow: followFocus()
         case .crop: startCrop()
+        case .video: focusVideo()
         case .settings: showSettings()
         case .measure: measurePower()
         case .darkness(let d): settings.opacity = d
@@ -220,6 +229,108 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - Video focus
+
+    @objc func focusVideoFromMenu() { focusVideo() }
+
+    /// Lights only the video player. Target app: `pid`, else the app playing video, else the
+    /// focused app. Without Accessibility access, falls back to pinning the whole window.
+    private func focusVideo(pid: Int32? = nil, automatic: Bool = false) {
+        if !automatic { automation.userSetEnabled(true, onBattery: power.onBattery) }
+        guard let target = pid ?? media.videoApp()?.processIdentifier ?? focus.focusedWindow()?.pid else {
+            hint("Click the window with the video, then press \(settings.key(.video).display)")
+            return
+        }
+        let windows = focus.windows(ofPID: target)
+        guard let front = windows.first else {
+            hint("No visible video window")
+            return
+        }
+        guard VideoLocator.isTrusted else {
+            focus.setMode(.pin(front.id))
+            if !automatic { VideoLocator.requestTrust() }
+            hint("Allow PixelFocus in Accessibility settings to light only the player · whole window for now", duration: 4)
+            return
+        }
+        // Enter video mode synchronously (whole window lit) so state is consistent for
+        // automation and the menu; the scan then narrows the hole to the player (~0.1 s).
+        focus.setMode(.video(window: front.id, rect: nil))
+        videoScanInFlight = true
+        videoLocator.locate(pid: target, windows: windows) { [weak self] hit in
+            guard let self else { return }
+            self.videoScanInFlight = false
+            guard self.focus.isEnabled, case .video(front.id, _) = self.focus.mode else { return }
+            if let hit, let w = windows.first(where: { $0.id == hit.windowID }) {
+                self.focus.setMode(.video(window: hit.windowID, rect: Geometry.relative(hit.rect, to: w.frame)))
+                if !automatic { self.hint("▶︎ Video focus · \(self.settings.key(.toggle).display) to turn off") }
+            } else if !automatic {
+                // Stay in video mode: periodic rescans pick the player up once the page shows one.
+                self.hint("No video player found · showing the whole window")
+            }
+        }
+    }
+
+    /// Re-locates the player in the current video window (page scrolled, resized, navigated).
+    private func rescanVideo() {
+        guard focus.isEnabled, case .video(let id, let current) = focus.mode, !videoScanInFlight,
+              let win = focus.windowInfo(id: id) else { return }
+        videoScanInFlight = true
+        videoLocator.locate(pid: win.pid, windows: [win]) { [weak self] hit in
+            guard let self else { return }
+            self.videoScanInFlight = false
+            // The user may have switched modes while we were scanning.
+            guard self.focus.isEnabled, case .video(id, _) = self.focus.mode else { return }
+            let rel = hit.map { Geometry.relative($0.rect, to: win.frame) }
+            if !Self.nearlyEqual(rel, current) { self.focus.setMode(.video(window: id, rect: rel)) }
+        }
+    }
+
+    /// Runs only while video mode is on: a slow periodic rescan, plus a quick one after the user
+    /// scrolls or clicks in the video window. While scrolling, the whole window is shown so the
+    /// moving player is never hidden under the black.
+    private func updateVideoTracking() {
+        var activeID: UInt32?
+        if focus.isEnabled, case .video(let id, _) = focus.mode { activeID = id }
+
+        guard activeID != nil else {
+            if videoRefreshTimer != nil || videoScrollMonitor != nil {
+                videoRefreshTimer?.invalidate(); videoRefreshTimer = nil
+                if let m = videoScrollMonitor { NSEvent.removeMonitor(m) }
+                videoScrollMonitor = nil
+                videoRescanWork?.cancel(); videoRescanWork = nil
+                videoLocator.releaseAll()
+            }
+            return
+        }
+        if videoRefreshTimer == nil {
+            let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.rescanVideo() }
+            t.tolerance = 1
+            RunLoop.main.add(t, forMode: .common)
+            videoRefreshTimer = t
+        }
+        if videoScrollMonitor == nil {
+            videoScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseUp]) { [weak self] e in
+                guard let self, self.focus.isEnabled, case .video(let id, let rect) = self.focus.mode,
+                      let win = self.focus.windowInfo(id: id), win.frame.contains(NSEvent.mouseLocation) else { return }
+                if e.type == .scrollWheel, rect != nil { self.focus.setMode(.video(window: id, rect: nil)) }
+                self.videoRescanWork?.cancel()
+                let work = DispatchWorkItem { [weak self] in self?.rescanVideo() }
+                self.videoRescanWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+            }
+        }
+    }
+
+    private static func nearlyEqual(_ a: CGRect?, _ b: CGRect?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return true
+        case let (a?, b?):
+            return abs(a.minX - b.minX) < 2 && abs(a.minY - b.minY) < 2
+                && abs(a.width - b.width) < 2 && abs(a.height - b.height) < 2
+        default: return false
+        }
+    }
+
     @objc func setDarkness(_ sender: NSMenuItem) {
         if let v = sender.representedObject as? Double { settings.opacity = v }
     }
@@ -252,8 +363,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .none:
             break
         case .enableForVideo(let pid):
-            if let w = focus.mainWindow(ofPID: pid) { focus.setMode(.pin(w.id)) } else { focus.setEnabled(true) }
             let name = video?.localizedName ?? "Video"
+            if settings.videoOnly && VideoLocator.isTrusted {
+                focusVideo(pid: pid, automatic: true)
+            } else if let w = focus.mainWindow(ofPID: pid) {
+                focus.setMode(.pin(w.id))
+            } else {
+                focus.setEnabled(true)
+            }
             hint("▶︎ \(name) is playing · focus on · \(settings.key(.toggle).display) to turn off")
         case .enableForBattery:
             focus.setEnabled(true)

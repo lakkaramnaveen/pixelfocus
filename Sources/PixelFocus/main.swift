@@ -16,18 +16,19 @@ func printHelp() {
       pin                 pin the current window (stays visible when you click away)
       follow              follow whichever window is focused (default)
       crop                drag to choose exactly which area stays visible
+      video               light only the video player (needs Accessibility access)
       darkness <50-100>   set blackout strength in percent
       auto-video <off|battery|always>
                           black out automatically while a video plays
       measure             measure how many watts focus mode saves (~32 s, on battery)
-      status              print "on (follow|pin|crop)", "off" or "not running"
+      status              print "on (follow|pin|crop|video)", "off" or "not running"
       settings            open Settings
       quit                quit the app
 
     The same commands work as links, e.g. from the Shortcuts app ("Open URLs"):
-      pixelfocus://on   pixelfocus://crop   pixelfocus://darkness?value=80
+      pixelfocus://on   pixelfocus://video   pixelfocus://darkness?value=80
 
-    Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘Q quit
+    Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘V video · ⌃⌥⌘Q quit
     Double-click any black area to turn focus mode off.
     """)
 }

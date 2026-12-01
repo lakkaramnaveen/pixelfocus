@@ -39,8 +39,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(item(on ? "Turn Off Focus Mode" : "Turn On Focus Mode", #selector(AppDelegate.toggle), s.key(.toggle)))
         menu.addItem(.separator())
 
-        var isPin = false, isCrop = false
-        switch focus.mode { case .pin: isPin = true; case .crop: isCrop = true; case .follow: break }
+        var isPin = false, isCrop = false, isVideo = false
+        switch focus.mode {
+        case .pin: isPin = true
+        case .crop: isCrop = true
+        case .video: isVideo = true
+        case .follow: break
+        }
 
         let follow = item("Follow Focused Window", #selector(AppDelegate.followFocus))
         follow.state = on && focus.mode == .follow ? .on : .off
@@ -51,6 +56,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let crop = item(isCrop ? "Re-crop Area…" : "Crop Visible Area…", #selector(AppDelegate.startCrop), s.key(.crop))
         crop.state = on && isCrop ? .on : .off
         menu.addItem(crop)
+        let video = item("Focus on Video", #selector(AppDelegate.focusVideoFromMenu), s.key(.video))
+        video.state = on && isVideo ? .on : .off
+        video.toolTip = "Light only the playing video player"
+        menu.addItem(video)
 
         addPowerItems(to: menu, app: app)
 
