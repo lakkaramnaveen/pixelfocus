@@ -5,6 +5,8 @@ let package = Package(
     name: "PixelFocus",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(name: "PixelFocus", path: "Sources/PixelFocus")
+        .target(name: "PixelFocusCore", path: "Sources/PixelFocusCore"),
+        .executableTarget(name: "PixelFocus", dependencies: ["PixelFocusCore"], path: "Sources/PixelFocus"),
+        .testTarget(name: "PixelFocusCoreTests", dependencies: ["PixelFocusCore"], path: "Tests/PixelFocusCoreTests"),
     ]
 )

@@ -1,0 +1,57 @@
+#!/bin/bash
+# PixelFocus installer.
+#   From a clone:  ./install.sh
+#   One-liner:     curl -fsSL https://raw.githubusercontent.com/lakkaramnaveen/pixelfocus/main/install.sh | bash
+set -euo pipefail
+REPO="https://github.com/lakkaramnaveen/pixelfocus.git"
+BRANCH="${PIXELFOCUS_BRANCH:-main}"
+
+say() { printf "\033[1;36m==>\033[0m %s\n" "$*"; }
+
+if ! xcode-select -p >/dev/null 2>&1; then
+  say "Xcode Command Line Tools are required. Starting their installer…"
+  xcode-select --install || true
+  echo "Re-run this script when the installation finishes."
+  exit 1
+fi
+
+SRC=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "$(dirname "${BASH_SOURCE[0]}")/Package.swift" ]]; then
+  SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+else
+  TMP=$(mktemp -d)
+  trap 'rm -rf "$TMP"' EXIT
+  say "Downloading PixelFocus ($BRANCH)…"
+  git clone --quiet --depth 1 --branch "$BRANCH" "$REPO" "$TMP/pixelfocus"
+  SRC="$TMP/pixelfocus"
+fi
+
+say "Building…"
+"$SRC/build.sh" >/dev/null
+
+DEST="/Applications"
+[[ -w "$DEST" ]] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
+
+if pgrep -x PixelFocus >/dev/null; then
+  say "Stopping running PixelFocus…"
+  pkill -x PixelFocus || true
+  sleep 1
+fi
+
+say "Installing to $DEST/PixelFocus.app"
+rm -rf "$DEST/PixelFocus.app"
+ditto "$SRC/build/PixelFocus.app" "$DEST/PixelFocus.app"
+xattr -dr com.apple.quarantine "$DEST/PixelFocus.app" 2>/dev/null || true
+
+for BIN in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+  if [[ -d "$BIN" && -w "$BIN" ]]; then
+    ln -sf "$DEST/PixelFocus.app/Contents/MacOS/PixelFocus" "$BIN/pixelfocus"
+    say "Command-line tool: $BIN/pixelfocus"
+    break
+  fi
+done
+
+say "Launching…"
+open "$DEST/PixelFocus.app"
+echo
+echo "PixelFocus is in your menu bar. Shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘Q quit"
