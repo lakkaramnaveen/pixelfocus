@@ -17,6 +17,8 @@ func printHelp() {
       follow              follow whichever window is focused (default)
       crop                drag to choose exactly which area stays visible
       video               light only the video player (needs Accessibility access)
+      app <bundle-id> <window|video|off|remove> [darkness]
+                          per-app rule, e.g. app com.apple.Terminal window 80
       login <on|off>      open at login (restarts PixelFocus if it ever crashes)
       deep-focus [minutes|end]
                           restricted session: only the front app works, Wi-Fi off

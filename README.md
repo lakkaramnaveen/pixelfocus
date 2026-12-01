@@ -47,9 +47,24 @@ For reading a book or deep work on one thing. Press ⌃⌥⌘D, tick the apps yo
 
 From the terminal or Shortcuts: `pixelfocus deep-focus 50` (locks to the front app), `pixelfocus deep-focus end`, `pixelfocus://deep-focus?value=25`.
 
+### Per-app settings
+
+Open the menu while an app is in front and choose **For ‹app› ▸**:
+
+- **Whole window**: the default.
+- **Video player only**: for browsers. Only the player stays lit (needs Accessibility access); without a player, the whole window.
+- **Don't black out**: for calls, presenting or screen sharing.
+- **Darkness**: per app, e.g. 80% for Terminal.
+
+Manage them all in Settings → Apps, or script them: `pixelfocus app com.apple.Terminal window 80`.
+
 ### Power savings meter
 
-The menu shows live battery draw, **measured** savings ("Saving ≈ 4.1 W · +38 min battery") and Wh saved today. To measure, unplug, play a video, and choose **Measure Power Savings…**. It switches the black on and off for about 32 s and compares battery draw under the same workload.
+Unplug, play a video, and choose **Measure Power Savings…** once. It switches the black on and off for about 32 s and compares battery draw under the same workload. From then on:
+
+- the menu bar shows the energy saved next to the icon (all time by default; or today, or watts saved now),
+- the menu and Settings show **this hour, today, last 7 days, last 30 days, this year and all time** (mWh / Wh / kWh), plus how much of a full battery charge that is,
+- while on battery: live draw, watts saved and extra battery minutes.
 
 ### Settings
 
@@ -72,6 +87,7 @@ The menu shows live battery draw, **measured** savings ("Saving ≈ 4.1 W · +38
 ```bash
 pixelfocus on | off | toggle
 pixelfocus pin | follow | crop | video
+pixelfocus app <bundle-id> <window|video|off|remove> [darkness]
 pixelfocus deep-focus [minutes|end]
 pixelfocus darkness 80
 pixelfocus auto-video off | battery | always

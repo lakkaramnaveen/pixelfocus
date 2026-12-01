@@ -29,6 +29,19 @@ enum Notify {
     static let reply = Notification.Name("com.pixelfocus.reply")
 }
 
+/// What the menu bar shows next to the icon.
+enum MenuBarCounter: String, CaseIterable {
+    case allTime, today, now, off
+    var title: String {
+        switch self {
+        case .allTime: return "Energy saved, all time"
+        case .today: return "Energy saved today"
+        case .now: return "Watts being saved now"
+        case .off: return "Icon only"
+        }
+    }
+}
+
 /// User preferences, persisted to UserDefaults (domain `com.pixelfocus.app`).
 /// Every property is `@Published` so SwiftUI and the controllers react to changes immediately.
 final class Settings: ObservableObject {
@@ -48,6 +61,11 @@ final class Settings: ObservableObject {
     /// Light only the video player (not the whole window) when focusing on a video.
     /// Needs Accessibility permission; without it we fall back to the whole window.
     @Published var videoOnly: Bool        { didSet { d.set(videoOnly, forKey: "videoOnly") } }
+    /// Black out the desktop showing through a window's rounded corners.
+    @Published var roundCorners: Bool     { didSet { d.set(roundCorners, forKey: "roundCorners") } }
+    /// Per-app customizations (behavior and darkness), in the order the user added them.
+    @Published var menuBarCounter: MenuBarCounter { didSet { d.set(menuBarCounter.rawValue, forKey: "menuBarCounter") } }
+    @Published var appRules: [AppRule]    { didSet { d.set(try? JSONEncoder().encode(appRules), forKey: "appRules") } }
     /// Last-used Deep Focus duration in minutes (0 = until ended) and Wi-Fi choice.
     @Published var deepFocusMinutes: Int  { didSet { d.set(deepFocusMinutes, forKey: "deepFocusMinutes") } }
     @Published var deepFocusWiFiOff: Bool { didSet { d.set(deepFocusWiFiOff, forKey: "deepFocusWiFiOff") } }
@@ -63,7 +81,7 @@ final class Settings: ObservableObject {
             "opacity": 1.0, "padding": 0.0, "blockClicks": true, "doubleClickExit": true,
             "showHints": true, "enableOnLaunch": false, "hasOnboarded": false,
             "keepMenuBar": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
-            "videoOnly": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": true,
+            "videoOnly": true, "roundCorners": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": true,
         ])
         opacity = d.double(forKey: "opacity")
         padding = d.double(forKey: "padding")
@@ -76,6 +94,9 @@ final class Settings: ObservableObject {
         autoOnBattery = d.bool(forKey: "autoOnBattery")
         autoVideo = AutoVideoMode(rawValue: d.string(forKey: "autoVideo") ?? "") ?? .onBattery
         videoOnly = d.bool(forKey: "videoOnly")
+        roundCorners = d.bool(forKey: "roundCorners")
+        menuBarCounter = MenuBarCounter(rawValue: d.string(forKey: "menuBarCounter") ?? "") ?? .allTime
+        appRules = d.data(forKey: "appRules").flatMap { try? JSONDecoder().decode([AppRule].self, from: $0) } ?? []
         deepFocusMinutes = d.integer(forKey: "deepFocusMinutes")
         deepFocusWiFiOff = d.bool(forKey: "deepFocusWiFiOff")
 
@@ -96,7 +117,7 @@ final class Settings: ObservableObject {
     func resetAll() {
         opacity = 1; padding = 0; blockClicks = true; doubleClickExit = true
         showHints = true; enableOnLaunch = false; keepMenuBar = false; autoOnBattery = false
-        autoVideo = .onBattery; videoOnly = true
+        autoVideo = .onBattery; videoOnly = true; roundCorners = true
         resetHotKeys()
     }
 }

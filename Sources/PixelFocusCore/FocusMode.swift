@@ -20,6 +20,15 @@ public enum FocusMode: Equatable {
         return true
     }
 
+    /// Whether the visible area is a whole window (so its rounded corners should be matched).
+    public var holeIsWindow: Bool {
+        switch self {
+        case .follow, .pin: return true
+        case .video(_, let rect): return rect == nil
+        case .crop: return false
+        }
+    }
+
     public var name: String {
         switch self {
         case .follow: return "follow"

@@ -24,6 +24,32 @@ public enum MaskLayout {
         }
     }
 
+    /// macOS windows have rounded corners, so a rectangular hole leaves the desktop showing in
+    /// its four corners. These patches (r×r squares at the hole's corners) are filled black
+    /// outside a quarter circle by the app. A corner on a screen edge is left alone: full-screen
+    /// windows have square corners, and the display's own corners are rounded anyway.
+    public static func cornerPatches(screens: [ScreenInfo], hole: CGRect?, radius: CGFloat,
+                                     keepMenuBar: Bool) -> [CornerPatch] {
+        guard let h = hole?.integral, radius >= 1, h.width >= 2 * radius, h.height >= 2 * radius else { return [] }
+        let r = radius.rounded()
+        let corners: [(Corner, CGPoint, CGRect)] = [
+            (.topLeft, CGPoint(x: h.minX, y: h.maxY), CGRect(x: h.minX, y: h.maxY - r, width: r, height: r)),
+            (.topRight, CGPoint(x: h.maxX, y: h.maxY), CGRect(x: h.maxX - r, y: h.maxY - r, width: r, height: r)),
+            (.bottomLeft, CGPoint(x: h.minX, y: h.minY), CGRect(x: h.minX, y: h.minY, width: r, height: r)),
+            (.bottomRight, CGPoint(x: h.maxX, y: h.minY), CGRect(x: h.maxX - r, y: h.minY, width: r, height: r)),
+        ]
+        return corners.compactMap { corner, point, rect in
+            // The screen this corner belongs to (the patch lies inside the hole, so use its center).
+            guard let s = screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) else { return nil }
+            var area = s.frame
+            if keepMenuBar { area.size.height -= s.menuBarHeight }
+            let onEdge = abs(point.x - area.minX) < 1 || abs(point.x - area.maxX) < 1
+                      || abs(point.y - area.minY) < 1 || abs(point.y - area.maxY) < 1
+            guard !onEdge, area.contains(CGPoint(x: rect.midX, y: rect.midY)) else { return nil }
+            return CornerPatch(rect: rect, corner: corner)
+        }
+    }
+
     /// Fraction (0…1) of `screen` covered by `rects` (rects never overlap each other).
     public static func coverage(of rects: [CGRect], on screen: CGRect) -> Double {
         let total = screen.width * screen.height
@@ -34,4 +60,15 @@ public enum MaskLayout {
         }
         return Double(min(1, covered / total))
     }
+}
+
+public enum Corner: Equatable, CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+}
+
+/// An r×r square at one corner of the hole (AppKit coordinates); the side of the radius is `rect.width`.
+public struct CornerPatch: Equatable {
+    public var rect: CGRect
+    public var corner: Corner
+    public init(rect: CGRect, corner: Corner) { self.rect = rect; self.corner = corner }
 }

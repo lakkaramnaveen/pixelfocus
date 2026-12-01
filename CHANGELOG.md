@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+- **Per-app settings.** Each app can have its own behavior: *Whole window*, *Video player only* (browsers: only the player stays lit, and it follows you between windows) or *Don't black out* (calls, presenting), plus its own darkness. Set them from the menu bar (**For ‹app› ▸**), in Settings → Apps (with suggestions: browsers → video player, Zoom/Teams/FaceTime → don't black out), or with `pixelfocus app <bundle-id> <window|video|off|remove> [darkness]`.
+- **Rounded corners.** The black now follows the window's rounded corners instead of leaving the desktop showing in them (Settings → "Match rounded window corners"; radius taken from macOS). Corners on a screen edge, crops and video players stay square.
+- **Energy saved, over time.** Settings and the menu show this hour, today, last 7 days, last 30 days, this year and all time, in mWh, Wh or kWh, plus the share of a full charge of this Mac's battery. A counter next to the menu bar icon shows the all-time total (or today, or watts saved now, or nothing). Savings now count on the charger too, and history goes back about two years. Existing data carries over.
+- **Darkness slider** in the menu, dragged like Control Center's brightness slider; the black dims live while you drag.
+- **Fix**: in follow mode, Chrome could light only a thin strip at the top of the screen. Chrome keeps its full-screen toolbar as a separate 1728×158 window, reported as on screen even from another desktop. Long thin windows are no longer treated as windows.
+- **Fix**: pinning or video mode no longer drops to "follow" when a window enters or leaves full screen (Chrome replaces the window when it does); PixelFocus re-targets the app's new window and re-finds the player.
+
 ## 1.6.1
 - **Fix (important)**: during Deep Focus the black covered the menu bar (with "Keep Menu Bar" off, the default), so **End Deep Focus Early…** couldn't be reached. With "Until I end it", only a restart got you out, and a force quit didn't help because the crash-restart agent resumes the session. The menu bar now always stays visible during Deep Focus, and pressing ⌃⌥⌘D mid-session opens the "End early?" confirmation.
 - **Fix**: ending video mode switched off Chrome's accessibility mode, which could break a screen reader, password manager or other assistive tool that relied on it. Chrome doesn't report whether it was already on, so PixelFocus now leaves it on.

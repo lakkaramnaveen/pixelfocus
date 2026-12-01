@@ -125,6 +125,8 @@ struct SettingsView: View {
                 AccessibilityStatus()
             }
 
+            AppRulesSection()
+
             if PowerMeter.hasBattery {
                 Section("Power savings") {
                     if let w = meter.model.wattsPerFullCoverage {
@@ -134,15 +136,28 @@ struct SettingsView: View {
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     if let last = meter.lastMeasurement { Text(last).font(.caption).foregroundStyle(.secondary) }
-                    LabeledContent("Saved today", value: String(format: "%.2f Wh", meter.savedTodayWh))
-                    LabeledContent("Saved in total", value: String(format: "%.2f Wh", meter.model.totalSavedWh))
+                    if meter.isCalibrated {
+                        let t = meter.totals
+                        LabeledContent("This hour", value: EnergyFormat.format(t.thisHour))
+                        LabeledContent("Today", value: EnergyFormat.format(t.today))
+                        LabeledContent("Last 7 days", value: EnergyFormat.format(t.week))
+                        LabeledContent("Last 30 days", value: EnergyFormat.format(t.month))
+                        LabeledContent("This year", value: EnergyFormat.format(t.year))
+                        LabeledContent("All time", value: EnergyFormat.format(t.allTime))
+                        if let c = EnergyFormat.charges(t.allTime, fullChargeWh: PowerMeter.read()?.fullChargeWh) {
+                            Text("\(c) of this Mac's battery").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Picker("Menu bar shows", selection: $settings.menuBarCounter) {
+                        ForEach(MenuBarCounter.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
                     HStack {
                         Button(meter.isMeasuring ? "Measuring…" : "Measure (~32 s)") { measure() }
                             .disabled(meter.isMeasuring)
                         Spacer()
                         Button("Reset") { meter.resetStats() }
                     }
-                    Text("Savings depend on brightness and content; re-measure after big changes.")
+                    Text("Savings depend on brightness and content; re-measure after big changes. Energy saved is counted on battery and on the charger.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -159,6 +174,8 @@ struct SettingsView: View {
                     Slider(value: $settings.padding, in: 0...40, step: 2)
                 }
                 Toggle("Keep menu bar visible (clock, battery, Wi-Fi)", isOn: $settings.keepMenuBar)
+                Toggle("Match rounded window corners", isOn: $settings.roundCorners)
+                    .help("Blacks out the desktop that would show through the window's rounded corners.")
                 Picker("Clicks on black area", selection: $settings.blockClicks) {
                     Text("Blocked (safer)").tag(true)
                     Text("Pass through").tag(false)
@@ -182,7 +199,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
+        .frame(width: 560, height: 700)   // the grouped form scrolls; never taller than the screen
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { loginStatus = LoginItem.isEnabled }
     }
@@ -263,5 +280,75 @@ struct AccessibilityStatus: View {
             }
         }
         .onReceive(tick) { _ in trusted = VideoLocator.isTrusted }
+    }
+}
+
+/// Settings → Apps: per-app behavior and darkness.
+struct AppRulesSection: View {
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        Section("Apps") {
+            Text("Customize focus mode per app. Also from the menu bar: For ‹app› ▸.")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(settings.appRules) { rule in
+                HStack(spacing: 8) {
+                    appIcon(rule.bundleID)
+                    Text(rule.name).lineLimit(1)
+                    Spacer()
+                    Picker("", selection: behaviorBinding(rule)) {
+                        ForEach(AppBehavior.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 160)
+                    Picker("", selection: darknessBinding(rule)) {
+                        Text("Default").tag(0.0)
+                        ForEach([1.0, 0.9, 0.8, 0.7, 0.6, 0.5], id: \.self) { Text("\(Int($0 * 100))%").tag($0) }
+                    }
+                    .labelsHidden().frame(width: 90)
+                    .disabled(rule.behavior == .noBlackout)
+                    Button { settings.appRules.removeAll { $0.bundleID == rule.bundleID } } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless).help("Remove")
+                }
+            }
+            Menu("Add App…") {
+                let have = Set(settings.appRules.map(\.bundleID))
+                ForEach(AppChoice.running(preferred: nil).filter { !have.contains($0.id) }) { app in
+                    Button("\(app.name) — \(AppRules.suggested(for: app.id).title)") {
+                        AppRules.upsert(AppRule(bundleID: app.id, name: app.name,
+                                                behavior: AppRules.suggested(for: app.id)), into: &settings.appRules)
+                    }
+                }
+            }
+            .fixedSize()
+        }
+    }
+
+    private func behaviorBinding(_ rule: AppRule) -> Binding<AppBehavior> {
+        Binding(get: { AppRules.rule(for: rule.bundleID, in: settings.appRules)?.behavior ?? rule.behavior },
+                set: { b in
+                    var r = AppRules.rule(for: rule.bundleID, in: settings.appRules) ?? rule
+                    r.behavior = b
+                    AppRules.upsert(r, into: &settings.appRules)
+                })
+    }
+
+    /// 0 stands for "Default" (Picker tags can't be nil cleanly).
+    private func darknessBinding(_ rule: AppRule) -> Binding<Double> {
+        Binding(get: { AppRules.rule(for: rule.bundleID, in: settings.appRules)?.darkness ?? 0 },
+                set: { v in
+                    var r = AppRules.rule(for: rule.bundleID, in: settings.appRules) ?? rule
+                    r.darkness = v == 0 ? nil : v
+                    AppRules.upsert(r, into: &settings.appRules)
+                })
+    }
+
+    @ViewBuilder private func appIcon(_ bundleID: String) -> some View {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
+        } else {
+            Image(systemName: "app").frame(width: 18, height: 18)
+        }
     }
 }

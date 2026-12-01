@@ -32,6 +32,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var deepFocusWindow: NSWindow?
     /// Focus mode state before the session, restored when it ends (false for a resumed session).
     private var focusWasOnBeforeDeepFocus = false
+    /// The pinned / video window being tracked, so a full-screen switch (which makes apps like
+    /// Chrome replace their window) can be followed instead of treated as "window closed".
+    private var trackedTarget: (pid: Int32, frame: CGRect, isVideo: Bool)?
+    /// Video mode was entered because the front app's rule is "Video player only" (so it ends
+    /// when another app comes to the front, and follows window switches inside the app).
+    private var ruleVideoActive = false
+    /// The user chose "Follow" while this app was in front: don't re-apply its video rule until
+    /// another app comes to the front.
+    private var ruleVideoDeclinedPID: pid_t?
 
     init(launchCommand: Command?) {
         self.launchCommand = launchCommand
@@ -46,13 +55,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }
         focus.onEvent = { [weak self] e in
-            if e == .targetClosed { self?.hint("Window closed · following the focused window") }
+            if e == .targetClosed { self?.targetClosed() }
         }
         focus.onDoubleClickBlack = { [weak self] in
             guard let self, self.settings.doubleClickExit else { return }
             self.userSetEnabled(false)
         }
         meter.coverage = { [weak self] in self?.focus.builtInCoverage ?? 0 }
+        // Keep the menu bar counter current as savings accumulate (and after a measurement).
+        meter.$model.dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.menu.updateCounter() }.store(in: &cancellables)
         meter.isFocusOn = { [weak self] in self?.focus.isEnabled ?? false }
         cropper.windowAt = { [weak self] p in self?.focus.window(at: p) }
 
@@ -67,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] in
                 guard let self else { return }
                 self.focus.invalidate()
+                self.applyAppRule()
                 self.menu.refresh()
                 self.automation.videoMode = self.settings.autoVideo
                 self.automation.onBatteryAuto = self.settings.autoOnBattery
@@ -76,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(remoteCommand(_:)), name: Notify.name, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(frontAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
 
         power.onChange = { [weak self] _ in
             self?.updateMediaPolling()
@@ -124,6 +139,102 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onboardingWindow?.level = level
         menu.refresh()
         updateVideoTracking()
+        rememberTarget()
+        if case .video = focus.mode {} else { ruleVideoActive = false }
+        applyAppRule()
+    }
+
+    // MARK: - Per-app rules
+
+    @objc private func frontAppChanged() {
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != ruleVideoDeclinedPID {
+            ruleVideoDeclinedPID = nil
+        }
+        applyAppRule()
+    }
+
+    /// Applies the front app's rule (darkness, "don't black out", "video player only").
+    /// Idempotent: safe to call on every state change.
+    private func applyAppRule() {
+        guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() else { return }
+        let rule = AppRules.rule(for: front.bundleIdentifier, in: settings.appRules)
+        focus.opacityOverride = rule?.darkness
+        focus.blackoutPaused = rule?.behavior == .noBlackout && !deepFocus.isActive   // Deep Focus always blacks out
+        guard focus.isEnabled else { return }
+
+        // Rule-driven video mode belongs to one app: leave it when another app comes forward.
+        if ruleVideoActive, case .video(let id, _) = focus.mode,
+           focus.windowInfo(id: id)?.pid != front.processIdentifier {
+            ruleVideoActive = false
+            focus.setMode(.follow)
+            return   // setMode → stateChanged → applyAppRule again for the new app
+        }
+        if rule?.behavior == .videoPlayer, focus.mode == .follow, VideoLocator.isTrusted,
+           ruleVideoDeclinedPID != front.processIdentifier, !videoScanInFlight {
+            ruleVideoActive = true
+            focusVideo(pid: front.processIdentifier, automatic: true)
+        }
+    }
+
+    /// Menu: set the front app's behavior. representedObject = [bundleID, name, behavior raw value or ""].
+    @objc func setAppBehavior(_ sender: NSMenuItem) {
+        guard let v = sender.representedObject as? [String], v.count == 3 else { return }
+        if v[2].isEmpty {
+            settings.appRules.removeAll { $0.bundleID == v[0] }
+        } else if let b = AppBehavior(rawValue: v[2]) {
+            var rule = AppRules.rule(for: v[0], in: settings.appRules) ?? AppRule(bundleID: v[0], name: v[1], behavior: b)
+            rule.behavior = b
+            AppRules.upsert(rule, into: &settings.appRules)
+        }
+    }
+
+    /// Menu: set the front app's darkness. representedObject = [bundleID, name, darkness or "" for default].
+    @objc func setAppDarkness(_ sender: NSMenuItem) {
+        guard let v = sender.representedObject as? [String], v.count == 3 else { return }
+        var rule = AppRules.rule(for: v[0], in: settings.appRules)
+            ?? AppRule(bundleID: v[0], name: v[1], behavior: .window)
+        rule.darkness = Double(v[2])
+        AppRules.upsert(rule, into: &settings.appRules)
+    }
+
+    private func rememberTarget() {
+        guard focus.isEnabled else { trackedTarget = nil; return }
+        switch focus.mode {
+        case .pin(let id), .video(let id, _):
+            if let w = focus.windowInfo(id: id) {
+                var isVideo = false
+                if case .video = focus.mode { isVideo = true }
+                trackedTarget = (w.pid, w.frame, isVideo)
+            }
+        default:
+            trackedTarget = nil
+        }
+    }
+
+    /// The pinned / video window vanished. If it was a full-screen switch, follow the app's new
+    /// window (re-finding the player in video mode); otherwise it really closed: follow focus.
+    private func targetClosed() {
+        guard let t = trackedTarget else {
+            hint("Window closed · following the focused window")
+            return
+        }
+        trackedTarget = nil
+        // Wait for the full-screen animation (~0.7 s) to settle before looking at the new window.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self, self.focus.isEnabled, self.focus.mode == .follow else { return }
+            let screens = NSScreen.screens.map(\.frame)
+            guard let w = self.focus.mainWindow(ofPID: t.pid),
+                  WindowSelector.isFullScreenLike(t.frame, screens: screens)
+                    || WindowSelector.isFullScreenLike(w.frame, screens: screens) else {
+                self.hint("Window closed · following the focused window")
+                return
+            }
+            if t.isVideo, VideoLocator.isTrusted {
+                self.focusVideo(pid: t.pid, automatic: true)
+            } else {
+                self.focus.setMode(.pin(w.id))
+            }
+        }
     }
 
     // MARK: - Commands (menu, shortcuts, CLI)
@@ -159,6 +270,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             else if let minutes { startDeepFocusWithFrontmostApp(minutes: minutes) }
             else { showDeepFocus() }
         case .deepFocusEnd: deepFocus.end(message: "Deep Focus ended")
+        case .appRule(let id, let behavior, let darkness):
+            if let behavior {
+                let name = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+                    .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id
+                var rule = AppRules.rule(for: id, in: settings.appRules) ?? AppRule(bundleID: id, name: name, behavior: behavior)
+                rule.behavior = behavior
+                rule.darkness = darkness
+                AppRules.upsert(rule, into: &settings.appRules)
+            } else {
+                settings.appRules.removeAll { $0.bundleID == id }
+            }
         case .login(let on):
             if let err = LoginItem.set(on) { HUD.shared.show("Open at Login: \(err)", duration: 4) }
             else if LoginItem.needsApproval { LoginItem.openSystemSettings() }
@@ -212,6 +334,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func followFocus() {
         automation.userSetEnabled(true, onBattery: power.onBattery)
+        ruleVideoDeclinedPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        ruleVideoActive = false
         focus.setMode(.follow)
     }
 
@@ -361,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let windows = focus.windows(ofPID: target)
         guard let front = windows.first else {
-            hint("No visible video window")
+            if !automatic { hint("No visible video window") }
             return
         }
         guard VideoLocator.isTrusted else {
@@ -395,6 +519,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let win = focus.windowInfo(id: id) else {
             // Window minimized or on another Space: keep checking, ever more slowly.
             scheduleVideoRescan(after: videoBackoff.next(found: false))
+            return
+        }
+        // Rule-driven video mode follows window switches inside the app (e.g. another Chrome window).
+        if ruleVideoActive, let main = focus.mainWindow(ofPID: win.pid), main.id != id,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier == win.pid {
+            focusVideo(pid: win.pid, automatic: true)
             return
         }
         videoScanInFlight = true
@@ -445,7 +575,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if videoScrollMonitor == nil {
             videoScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseUp]) { [weak self] e in
                 guard let self, self.focus.isEnabled, case .video(let id, let rect) = self.focus.mode,
-                      let win = self.focus.windowInfo(id: id), win.frame.contains(NSEvent.mouseLocation) else { return }
+                      let win = self.focus.windowInfo(id: id) else { return }
+                // Scrolls only matter inside the video window; with an app rule active, a click
+                // anywhere may have switched to another window of that app.
+                let inside = win.frame.contains(NSEvent.mouseLocation)
+                guard inside || (self.ruleVideoActive && e.type == .leftMouseUp) else { return }
                 if e.type == .scrollWheel, rect != nil { self.focus.setMode(.video(window: id, rect: nil)) }
                 self.videoRescanWork?.cancel()
                 // A click may have switched tabs: re-read the page. A scroll only moves the player.
@@ -468,8 +602,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func setDarkness(_ sender: NSMenuItem) {
-        if let v = sender.representedObject as? Double { settings.opacity = v }
+    /// Menu slider: applied immediately (the menu's tracking run loop would delay the settings
+    /// observer until the menu closes, and the dimming should follow the drag live).
+    func setDarkness(_ v: Double) {
+        guard abs(settings.opacity - v) > 0.001 else { return }
+        settings.opacity = v
+        focus.invalidate()
+    }
+
+    @objc func setMenuBarCounter(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let c = MenuBarCounter(rawValue: raw) {
+            settings.menuBarCounter = c
+            menu.updateCounter()
+        }
     }
 
     @objc func toggleKeepMenuBar() { settings.keepMenuBar.toggle() }

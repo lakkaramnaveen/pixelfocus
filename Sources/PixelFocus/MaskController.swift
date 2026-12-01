@@ -39,12 +39,62 @@ private final class MaskView: NSView {
     }
 }
 
+/// A small square at one corner of the hole: black outside a quarter circle, so the mask follows
+/// the window's rounded corner instead of leaving the desktop showing. Always click-through, so
+/// dragging a window by its corner to resize still works.
+final class CornerPane: NSPanel {
+    init() {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 16, height: 16),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = Levels.mask
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        animationBehavior = .none
+        sharingType = .none
+        ignoresMouseEvents = true
+        contentView = CornerView()
+    }
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    var corner: Corner = .topLeft {
+        didSet { (contentView as? CornerView)?.corner = corner }
+    }
+}
+
+private final class CornerView: NSView {
+    var corner: Corner = .topLeft { didSet { needsDisplay = true } }
+
+    override func draw(_ dirty: NSRect) {
+        let r = bounds.width
+        // Center of the window's corner arc, in this square's coordinates (y up).
+        let c: NSPoint
+        switch corner {
+        case .topLeft: c = NSPoint(x: r, y: 0)
+        case .topRight: c = NSPoint(x: 0, y: 0)
+        case .bottomLeft: c = NSPoint(x: r, y: r)
+        case .bottomRight: c = NSPoint(x: 0, y: r)
+        }
+        let path = NSBezierPath(rect: bounds)
+        path.appendOval(in: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        path.windingRule = .evenOdd
+        NSColor.black.setFill()
+        path.fill()
+    }
+}
+
 /// Owns a reusable pool of panes and lays them out from `MaskLayout` rects.
 final class MaskController {
     private var pool: [MaskPane] = []
+    private var cornerPool: [CornerPane] = []
     var onDoubleClick: (() -> Void)?
 
-    func apply(rects: [CGRect], opacity: CGFloat, blockClicks: Bool) {
+    func apply(rects: [CGRect], corners: [CornerPatch] = [], opacity: CGFloat, blockClicks: Bool) {
+        applyCorners(corners, opacity: opacity)
         while pool.count < rects.count {
             let p = MaskPane()
             p.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
@@ -60,8 +110,20 @@ final class MaskController {
         for p in pool.dropFirst(rects.count) where p.isVisible { p.orderOut(nil) }
     }
 
+    private func applyCorners(_ corners: [CornerPatch], opacity: CGFloat) {
+        while cornerPool.count < corners.count { cornerPool.append(CornerPane()) }
+        for (p, c) in zip(cornerPool, corners) {
+            p.alphaValue = opacity
+            if p.corner != c.corner { p.corner = c.corner }
+            if p.frame != c.rect { p.setFrame(c.rect, display: true) }
+        }
+        for p in cornerPool.prefix(corners.count) where !p.isVisible { p.orderFrontRegardless() }
+        for p in cornerPool.dropFirst(corners.count) where p.isVisible { p.orderOut(nil) }
+    }
+
     func hide() {
         pool.forEach { $0.orderOut(nil) }
+        cornerPool.forEach { $0.orderOut(nil) }
     }
 
     /// Drop cached panes, e.g. after a display configuration change.
@@ -69,5 +131,7 @@ final class MaskController {
         hide()
         pool.forEach { $0.close() }
         pool.removeAll()
+        cornerPool.forEach { $0.close() }
+        cornerPool.removeAll()
     }
 }

@@ -20,6 +20,20 @@ final class FocusController {
     var forceMenuBar = false {
         didSet { if forceMenuBar != oldValue { invalidate() } }
     }
+    /// Per-app darkness (an app rule); nil = the global setting.
+    var opacityOverride: Double? {
+        didSet { if opacityOverride != oldValue { invalidate() } }
+    }
+    /// An app rule says "don't black out" for the app in front: hide the mask, keep the mode.
+    var blackoutPaused = false {
+        didSet {
+            guard blackoutPaused != oldValue else { return }
+            if blackoutPaused { mask.hide(); appliedRects = [] }
+            invalidate()
+        }
+    }
+
+    private var opacity: Double { opacityOverride ?? settings.opacity }
 
     private let settings: Settings
     private let source = SystemWindowSource()
@@ -112,7 +126,7 @@ final class FocusController {
     /// Fraction of the built-in display that is currently black, weighted by darkness (0…1).
     var builtInCoverage: Double {
         guard isActive, let screen = NSScreen.builtIn else { return 0 }
-        return MaskLayout.coverage(of: appliedRects, on: screen.frame) * settings.opacity
+        return MaskLayout.coverage(of: appliedRects, on: screen.frame) * opacity
     }
 
     /// The main window of a given app (used to pin a video player).
@@ -143,6 +157,17 @@ final class FocusController {
 
     private var isActive: Bool { isEnabled && !suspended && !displaysAsleep }
 
+    /// The system's window corner radius (16 pt on macOS 26+, 10 pt before), read from AppKit
+    /// once. The `_cornerRadius` key is private, so it's checked before use and has a fallback.
+    static let windowCornerRadius: CGFloat = {
+        let fallback: CGFloat = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? 16 : 10
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled],
+                         backing: .buffered, defer: true)
+        guard w.responds(to: NSSelectorFromString("_cornerRadius")),
+              let v = w.value(forKey: "_cornerRadius") as? CGFloat, (4...40).contains(v) else { return fallback }
+        return v
+    }()
+
     private func refresh() {
         guard isActive else { return }
         let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding))
@@ -152,13 +177,27 @@ final class FocusController {
         mode = result.mode
         if let e = result.event { onEvent?(e) }
 
+        if blackoutPaused {
+            hole = result.hole
+            needsApply = true      // re-apply once the pause ends
+            if modeChanged { onStateChange?() }
+            return
+        }
+
         if result.hole != hole || needsApply {
             hole = result.hole
             needsApply = false
             lastChange = now
-            let rects = MaskLayout.rects(screens: ScreenInfo.current, hole: hole,
-                                         keepMenuBar: settings.keepMenuBar || forceMenuBar)
-            mask.apply(rects: rects, opacity: CGFloat(settings.opacity), blockClicks: settings.blockClicks)
+            let screens = ScreenInfo.current
+            let keepMenuBar = settings.keepMenuBar || forceMenuBar
+            let rects = MaskLayout.rects(screens: screens, hole: hole, keepMenuBar: keepMenuBar)
+            // Round the hole's corners only when it is a window (not a crop or a video player).
+            let corners = settings.roundCorners && mode.holeIsWindow
+                ? MaskLayout.cornerPatches(screens: screens, hole: hole,
+                                           radius: Self.windowCornerRadius + CGFloat(settings.padding),
+                                           keepMenuBar: keepMenuBar)
+                : []
+            mask.apply(rects: rects, corners: corners, opacity: CGFloat(opacity), blockClicks: settings.blockClicks)
             appliedRects = rects
         }
         if modeChanged { onStateChange?() }
