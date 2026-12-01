@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+- **Deep Focus** (⌃⌥⌘D, menu, `pixelfocus deep-focus [minutes|end]`, `pixelfocus://deep-focus?value=50`): a restricted session for reading or studying. Choose the allowed apps (the current one is preselected), a duration (25 / 50 / 90 min / until you end it), and whether Wi-Fi goes off.
+  - Any other app is hidden the moment it activates or launches (⌘-Tab, Dock, Spotlight), and you're returned to your allowed app. Nothing is quit, so nothing is lost; hidden apps come back when the session ends.
+  - Wi-Fi is switched off and kept off (switching it back on from Control Center is undone within 5 s). It's turned back on at the end, but only if it was on before.
+  - Turning focus mode off, double-clicking the black and the quit shortcut are refused during a session; ending early is in the menu, behind a confirmation.
+  - Safe by design: password prompts, Force Quit (⌥⌘⎋) and other system UI always work. The session is saved, so after a crash or restart it resumes, or ends and restores Wi-Fi if time is up.
+- Tests: 71 unit tests; smoke test covers Deep Focus.
+
 ## 1.4.0
 - **Focus on Video** (⌃⌥⌘V, menu, `pixelfocus video`, `pixelfocus://video`): lights *only the video player*, not the whole browser window. On a typical watch page the player is half the window or less (about 50% in the test page), so that much more of the screen goes black than with pinning. Works in Safari and Chromium browsers (Chrome, Edge, Brave, Arc) and on embedded players in iframes.
 - The lit area **follows the player**: it re-checks every 4 s and right after you scroll or click in that window, showing the whole window while you scroll so the video is never hidden.

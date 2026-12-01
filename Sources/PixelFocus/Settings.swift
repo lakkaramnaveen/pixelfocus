@@ -48,6 +48,9 @@ final class Settings: ObservableObject {
     /// Light only the video player (not the whole window) when focusing on a video.
     /// Needs Accessibility permission; without it we fall back to the whole window.
     @Published var videoOnly: Bool        { didSet { d.set(videoOnly, forKey: "videoOnly") } }
+    /// Last-used Deep Focus duration in minutes (0 = until ended) and Wi-Fi choice.
+    @Published var deepFocusMinutes: Int  { didSet { d.set(deepFocusMinutes, forKey: "deepFocusMinutes") } }
+    @Published var deepFocusWiFiOff: Bool { didSet { d.set(deepFocusWiFiOff, forKey: "deepFocusWiFiOff") } }
     @Published var hotKeys: [HotKeyAction: HotKey] {
         didSet {
             let raw = Dictionary(uniqueKeysWithValues: hotKeys.map { ($0.key.rawValue, $0.value) })
@@ -60,7 +63,7 @@ final class Settings: ObservableObject {
             "opacity": 1.0, "padding": 0.0, "blockClicks": true, "doubleClickExit": true,
             "showHints": true, "enableOnLaunch": false, "hasOnboarded": false,
             "keepMenuBar": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
-            "videoOnly": true,
+            "videoOnly": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": true,
         ])
         opacity = d.double(forKey: "opacity")
         padding = d.double(forKey: "padding")
@@ -73,6 +76,8 @@ final class Settings: ObservableObject {
         autoOnBattery = d.bool(forKey: "autoOnBattery")
         autoVideo = AutoVideoMode(rawValue: d.string(forKey: "autoVideo") ?? "") ?? .onBattery
         videoOnly = d.bool(forKey: "videoOnly")
+        deepFocusMinutes = d.integer(forKey: "deepFocusMinutes")
+        deepFocusWiFiOff = d.bool(forKey: "deepFocusWiFiOff")
 
         var keys = Dictionary(uniqueKeysWithValues: HotKeyAction.allCases.map { ($0, $0.defaultKey) })
         if let data = d.data(forKey: "hotKeys"),

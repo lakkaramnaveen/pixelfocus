@@ -67,6 +67,18 @@ open -g -a "$APP" "pixelfocus://on"; sleep 1
 check "URL scheme on"      "on (follow)"    "$("$BIN" status)"
 "$BIN" off >/dev/null; sleep 0.5
 
+# Deep Focus (Wi-Fi left alone): blocks turning off, ends cleanly, restores the previous state.
+defaults write com.pixelfocus.app deepFocusWiFiOff -bool false
+"$BIN" deep-focus 5 >/dev/null; sleep 1
+S=$("$BIN" status)
+[[ "$S" == *"deep focus"* ]] && check "deep focus starts" ok ok || check "deep focus starts" "…deep focus…" "$S"
+"$BIN" off >/dev/null; sleep 0.5
+S=$("$BIN" status)
+[[ "$S" == *"deep focus"* ]] && check "off refused during deep focus" ok ok || check "off refused during deep focus" "…deep focus…" "$S"
+"$BIN" deep-focus end >/dev/null; sleep 1
+check "deep focus ends, focus back off" "off" "$("$BIN" status)"
+defaults delete com.pixelfocus.app deepFocusWiFiOff 2>/dev/null || true
+
 # Video automation: only verifiable when a regular app holds a display wake lock right now.
 if pmset -g assertions | grep -q "Video Wake Lock"; then
   "$BIN" auto-video always >/dev/null

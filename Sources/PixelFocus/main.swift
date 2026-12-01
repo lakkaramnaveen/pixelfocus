@@ -17,6 +17,9 @@ func printHelp() {
       follow              follow whichever window is focused (default)
       crop                drag to choose exactly which area stays visible
       video               light only the video player (needs Accessibility access)
+      deep-focus [minutes|end]
+                          restricted session: only the front app works, Wi-Fi off
+                          (no minutes = open the Deep Focus window)
       darkness <50-100>   set blackout strength in percent
       auto-video <off|battery|always>
                           black out automatically while a video plays
@@ -28,7 +31,7 @@ func printHelp() {
     The same commands work as links, e.g. from the Shortcuts app ("Open URLs"):
       pixelfocus://on   pixelfocus://video   pixelfocus://darkness?value=80
 
-    Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘V video · ⌃⌥⌘Q quit
+    Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘V video · ⌃⌥⌘D deep focus · ⌃⌥⌘Q quit
     Double-click any black area to turn focus mode off.
     """)
 }

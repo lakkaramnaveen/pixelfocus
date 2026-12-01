@@ -25,6 +25,7 @@ From a clone: `./install.sh`. To remove everything: `./uninstall.sh`.
 | **Pin** | ⌃⌥⌘P | Keep the current window lit even when you click elsewhere. |
 | **Crop** | ⌃⌥⌘C | Drag a rectangle to keep only that area lit (e.g. just the video in a browser tab). Click a window instead to keep all of it. The crop moves with its window. |
 | **Video** | ⌃⌥⌘V | Light *only the video player* (not the whole browser window). The lit area follows the player as you scroll. Needs Accessibility access; without it, the whole window stays lit. |
+| **Deep Focus** | ⌃⌥⌘D | Restricted session for reading or studying: only the apps you choose can be used, Wi-Fi goes off, for 25 / 50 / 90 min or until you end it. |
 | **Quit** | ⌃⌥⌘Q | Quit instantly. |
 | **Exit** | double-click black | Turn focus mode off. |
 
@@ -34,6 +35,17 @@ Everything is also in the menu-bar icon. All shortcuts can be changed in **Setti
 
 - **Video plays → focus on.** When Chrome, Safari, IINA, VLC or another app plays a video, PixelFocus keeps that window lit and blacks out the rest. With Accessibility access it lights just the player. It turns off 20 s after the video stops. Default: only on battery. Turning it off yourself pauses this until that video ends.
 - **On battery → focus on** (optional).
+
+### Deep Focus (restricted mode)
+
+For reading a book or deep work on one thing. Press ⌃⌥⌘D, tick the apps you want (the one you're in is preselected), pick a duration and whether to turn Wi-Fi off, then **Start**.
+
+- Every other app is hidden as soon as it opens or is switched to, and you're put back in your allowed app. Nothing is quit; hidden apps come back afterwards.
+- Wi-Fi stays off for the whole session (turning it on from Control Center is undone) and comes back on at the end.
+- The blackout can't be turned off mid-session. To stop early, use **End Deep Focus Early…** in the menu-bar icon and confirm.
+- It can't lock you out: password prompts and Force Quit (⌥⌘⎋) always work, and a crashed or restarted session resumes or cleans up after itself.
+
+From the terminal or Shortcuts: `pixelfocus deep-focus 50` (locks to the front app), `pixelfocus deep-focus end`, `pixelfocus://deep-focus?value=25`.
 
 ### Power savings meter
 
@@ -60,6 +72,7 @@ The menu shows live battery draw, **measured** savings ("Saving ≈ 4.1 W · +38
 ```bash
 pixelfocus on | off | toggle
 pixelfocus pin | follow | crop | video
+pixelfocus deep-focus [minutes|end]
 pixelfocus darkness 80
 pixelfocus auto-video off | battery | always
 pixelfocus measure
@@ -94,7 +107,7 @@ Everything runs in user space. It never touches firmware or system settings, and
 ## Develop
 
 ```bash
-swift test                 # 65 unit tests over the pure core
+swift test                 # 71 unit tests over the pure core
 scripts/smoke-test.sh      # end-to-end against the real app (briefly blacks out the screen)
 ./build.sh          # build/PixelFocus.app   (UNIVERSAL=1 for arm64+x86_64)
 swift scripts/make-icon.swift   # regenerate the app icon

@@ -9,6 +9,10 @@ public enum Command: Equatable {
     case darkness(Double)
     /// Video automation mode.
     case autoVideo(AutoVideoMode)
+    /// Start a Deep Focus session with the frontmost app (minutes; nil = until ended).
+    case deepFocus(minutes: Int?)
+    /// End the Deep Focus session.
+    case deepFocusEnd
 
     public static let simpleNames = ["on", "off", "toggle", "pin", "follow", "crop", "video",
                                      "settings", "status", "measure", "quit", "uninstall"]
@@ -56,6 +60,14 @@ public enum Command: Equatable {
         case "darkness":
             guard let v = value.flatMap(Double.init), let d = Command.normalizeDarkness(v) else { return nil }
             self = .darkness(d)
+        case "deep-focus", "deepfocus", "restrict":
+            switch value?.lowercased() {
+            case nil, "", "open", "start": self = .deepFocus(minutes: nil)
+            case "end", "stop", "off": self = .deepFocusEnd
+            case let v?:
+                guard let m = Int(v).flatMap(DeepFocusSession.validMinutes) else { return nil }
+                self = .deepFocus(minutes: m)
+            }
         case "auto-video", "autovideo":
             switch value?.lowercased() {
             case "off": self = .autoVideo(.off)
@@ -79,6 +91,8 @@ public enum Command: Equatable {
         switch self {
         case .darkness(let d): return "darkness:\(d)"
         case .autoVideo(let m): return "auto-video:\(m.rawValue)"
+        case .deepFocus(let m): return m.map { "deep-focus:\($0)" } ?? "deep-focus:start"
+        case .deepFocusEnd: return "deep-focus:end"
         default: return String(describing: self)
         }
     }
