@@ -1,0 +1,39 @@
+# Changelog
+
+## 1.4.0
+- **Focus on Video** (⌃⌥⌘V, menu, `pixelfocus video`, `pixelfocus://video`): lights *only the video player*, not the whole browser window. On a typical watch page the player is half the window or less (about 50% in the test page), so that much more of the screen goes black than with pinning. Works in Safari and Chromium browsers (Chrome, Edge, Brave, Arc) and on embedded players in iframes.
+- The lit area **follows the player**: it re-checks every 4 s and right after you scroll or click in that window, showing the whole window while you scroll so the video is never hidden.
+- **Automatic video focus** uses it too (Settings → Video), so a video that starts on battery lights just the player.
+- Needs **Accessibility** access (Settings shows the status and a Grant button). Without it, everything falls back to lighting the whole window, as before. Chromium's accessibility tree is switched on only while video mode is active and switched back off afterwards.
+- Tests: 65 unit tests, including the player-detection rules, with a real Chrome capture as a fixture.
+
+## 1.3.0
+- **Auto focus for video**: when a video plays (Chrome, Safari, IINA, VLC… any app holding a display wake lock), PixelFocus turns on, keeps the player's window lit, and turns off 20 s after the video stops. Modes: Off / On battery (default) / Always. Turning it off yourself snoozes it until that video ends. Command-line tools (caffeinate) and menu-bar utilities are ignored.
+- **Power savings meter**: live battery draw in the menu, *measured* watts saved (a ~32 s A/B calibration that toggles the mask under the same workload), estimated extra battery minutes, and Wh saved per day and in total. Only the built-in display counts, since external screens don't run on the battery.
+- **URL scheme** for Shortcuts, Raycast, Alfred and Stream Deck: `pixelfocus://on`, `…/crop`, `…/darkness?value=80`, `…/auto-video?value=always`, etc.
+- **CLI**: `darkness <50-100>`, `auto-video <off|battery|always>`, `measure`. One shared, tested `Command` parser serves the CLI, URLs and IPC.
+- **Fix**: `pixelfocus off`/`quit` reported "not running" while the app was running (Swift `where` clause bound to only the last pattern; caught by a compiler warning).
+- **Fix**: turning focus mode off during a crop or power measurement could leave the mask permanently hidden.
+- **Fix**: after a user snooze, the next video never auto-started if nothing re-checked when the first one ended.
+- **Fix**: `pixelfocus:toggle` (no slashes) links failed on macOS 15, because Foundation versions disagree on opaque URLs (caught by CI on an older macOS).
+- Tests: 54 unit tests (commands, battery parsing, savings model, automation rules) and a 17-check end-to-end smoke test, including real video detection when a video is playing.
+
+## 1.2.0
+- **Architecture**: decision logic moved into a pure `PixelFocusCore` (HoleResolver, WindowSelector, MaskLayout, PollingPolicy), with 29 unit tests and an end-to-end smoke test in CI.
+- **Battery**: adaptive polling (30 Hz only while dragging, about 1.3 Hz idle, none for a fixed crop or while displays sleep). Idle CPU ≈ 0.2%.
+- **Fix**: context menus, dropdowns, Spotlight and notifications were hidden under the black. The mask now sits just above the menu bar and below menus.
+- **Fix**: a pinned or cropped window that is minimized or moved to another Space no longer blacks out the whole screen; it follows focus until the window returns.
+- **Fix**: opening PixelFocus's own windows no longer blacks out the visible area.
+- **Fix**: the CLI launched the copy of the app in /Applications instead of its own bundle.
+- **Fix**: the Open at Login toggle could re-trigger itself.
+- **Fix**: display sleep/wake now pauses tracking and rebuilds the mask.
+- **New**: Keep menu bar visible (clock, battery, Wi-Fi).
+- **New**: Turn on automatically on battery, off when plugged in.
+- **New**: the crop picker highlights the window under the cursor; right-click cancels.
+- **New**: `pixelfocus status`.
+
+## 1.1.0
+- Crop, pin, Settings window, customizable shortcuts, Open at Login, welcome guide, installer, CI.
+
+## 1.0.0
+- First release: black out everything except the focused window.

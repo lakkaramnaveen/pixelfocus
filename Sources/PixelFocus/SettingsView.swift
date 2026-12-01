@@ -1,0 +1,267 @@
+import Combine
+import SwiftUI
+import AppKit
+import PixelFocusCore
+
+// MARK: - Shortcut recorder
+
+struct HotKeyRecorder: View {
+    let action: HotKeyAction
+    @ObservedObject var settings = Settings.shared
+    @State private var recording = false
+    @State private var monitor: Any?
+    @State private var error: String?
+
+    var body: some View {
+        HStack {
+            Text(action.title)
+            Spacer()
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            Button(recording ? "Press shortcut…" : settings.key(action).display) {
+                recording ? stop() : start()
+            }
+            .frame(minWidth: 120)
+            .help("Click, then press a key combination with ⌘, ⌃ or ⌥. Esc cancels.")
+        }
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        error = nil
+        recording = true
+        HotKeyCenter.shared.suspend()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            if e.keyCode == 53 && e.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+                stop(); return nil
+            }
+            let key = HotKey(keyCode: UInt32(e.keyCode), modifiers: carbonMods(e.modifierFlags), key: keyLabel(e))
+            if !key.isValid {
+                error = "Include ⌘, ⌃ or ⌥"
+                NSSound.beep()
+                return nil
+            }
+            if let clash = settings.hotKeys.first(where: { $0.key != action && $0.value == key }) {
+                error = "Used by “\(clash.key.title)”"
+                NSSound.beep()
+                return nil
+            }
+            settings.hotKeys[action] = key
+            stop()
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if recording { recording = false; HotKeyCenter.shared.resume() }
+    }
+}
+
+func carbonMods(_ f: NSEvent.ModifierFlags) -> UInt32 {
+    var m: UInt32 = 0
+    if f.contains(.command) { m |= CarbonMods.cmd }
+    if f.contains(.option) { m |= CarbonMods.option }
+    if f.contains(.control) { m |= CarbonMods.control }
+    if f.contains(.shift) { m |= CarbonMods.shift }
+    return m
+}
+
+func keyLabel(_ e: NSEvent) -> String {
+    let special: [UInt16: String] = [
+        49: "Space", 36: "↩", 48: "⇥", 51: "⌫", 53: "⎋", 123: "←", 124: "→", 125: "↓", 126: "↑",
+        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8",
+        101: "F9", 109: "F10", 103: "F11", 111: "F12",
+    ]
+    if let s = special[e.keyCode] { return s }
+    return (e.charactersIgnoringModifiers ?? "?").uppercased()
+}
+
+// MARK: - Settings
+
+struct SettingsView: View {
+    @ObservedObject var settings = Settings.shared
+    @ObservedObject var meter: PowerMeter
+    var measure: () -> Void
+    /// Mirrors SMAppService status; re-read on appear since it can change in System Settings.
+    @State private var loginStatus = LoginItem.isEnabled
+    @State private var loginError: String?
+
+    private var loginBinding: Binding<Bool> {
+        Binding(get: { loginStatus }, set: { on in
+            loginError = LoginItem.set(on)
+            loginStatus = LoginItem.isEnabled
+        })
+    }
+
+    var body: some View {
+        Form {
+            Section("General") {
+                Toggle("Open PixelFocus at login", isOn: loginBinding)
+                if LoginItem.needsApproval {
+                    HStack {
+                        Text("Approve PixelFocus in System Settings › Login Items.").font(.caption)
+                        Button("Open") { LoginItem.openSystemSettings() }
+                    }
+                }
+                if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
+                Toggle("Turn on focus mode when PixelFocus starts", isOn: $settings.enableOnLaunch)
+                Toggle("Show on-screen hints", isOn: $settings.showHints)
+            }
+
+            Section("Automation") {
+                Picker("Black out when a video plays", selection: $settings.autoVideo) {
+                    ForEach(AutoVideoMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text("Keeps the player window lit and turns off 20 s after the video stops. Turning focus mode off yourself pauses this until the video ends.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Turn on whenever on battery, off when plugged in", isOn: $settings.autoOnBattery)
+            }
+
+            Section("Video") {
+                Toggle("Automatic video focus lights only the player, not the whole window", isOn: $settings.videoOnly)
+                Text("\(settings.key(.video).display) (Focus on Video) always lights just the player. Works in Safari, Chrome, Edge, Brave, Arc and most video sites; the lit area follows the player as you scroll.")
+                    .font(.caption).foregroundStyle(.secondary)
+                AccessibilityStatus()
+            }
+
+            if PowerMeter.hasBattery {
+                Section("Power savings") {
+                    if let w = meter.model.wattsPerFullCoverage {
+                        LabeledContent("Measured saving", value: String(format: "%.1f W at full blackout", w))
+                    } else {
+                        Text("Not measured yet. Unplug, play a video, and click Measure.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let last = meter.lastMeasurement { Text(last).font(.caption).foregroundStyle(.secondary) }
+                    LabeledContent("Saved today", value: String(format: "%.2f Wh", meter.savedTodayWh))
+                    LabeledContent("Saved in total", value: String(format: "%.2f Wh", meter.model.totalSavedWh))
+                    HStack {
+                        Button(meter.isMeasuring ? "Measuring…" : "Measure (~32 s)") { measure() }
+                            .disabled(meter.isMeasuring)
+                        Spacer()
+                        Button("Reset") { meter.resetStats() }
+                    }
+                    Text("Savings depend on brightness and content; re-measure after big changes.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Blackout") {
+                VStack(alignment: .leading) {
+                    HStack { Text("Darkness"); Spacer(); Text("\(Int(settings.opacity * 100))%").monospacedDigit() }
+                    Slider(value: $settings.opacity, in: 0.5...1.0, step: 0.05)
+                    Text("100% saves the most power on mini-LED / OLED displays.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading) {
+                    HStack { Text("Margin around window"); Spacer(); Text("\(Int(settings.padding)) pt").monospacedDigit() }
+                    Slider(value: $settings.padding, in: 0...40, step: 2)
+                }
+                Toggle("Keep menu bar visible (clock, battery, Wi-Fi)", isOn: $settings.keepMenuBar)
+                Picker("Clicks on black area", selection: $settings.blockClicks) {
+                    Text("Blocked (safer)").tag(true)
+                    Text("Pass through").tag(false)
+                }
+                Toggle("Double-click black area to turn off", isOn: $settings.doubleClickExit)
+                    .disabled(!settings.blockClicks)
+            }
+
+            Section("Keyboard shortcuts (work from any app)") {
+                ForEach(HotKeyAction.allCases, id: \.self) { HotKeyRecorder(action: $0) }
+                Button("Restore default shortcuts") { settings.resetHotKeys() }
+            }
+
+            Section {
+                HStack {
+                    Text("PixelFocus \(appVersion)").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Reset all settings") { settings.resetAll() }
+                    Button("Quit PixelFocus") { NSApp.terminate(nil) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { loginStatus = LoginItem.isEnabled }
+    }
+}
+
+// MARK: - Onboarding
+
+struct OnboardingView: View {
+    var onDone: (_ openAtLogin: Bool, _ autoVideo: Bool, _ tryNow: Bool) -> Void
+    @State private var openAtLogin = true
+    @State private var autoVideo = true
+    @ObservedObject var settings = Settings.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                Image(systemName: "rectangle.inset.filled")
+                    .font(.system(size: 40)).foregroundStyle(.tint)
+                VStack(alignment: .leading) {
+                    Text("Welcome to PixelFocus").font(.title2.bold())
+                    Text("Black out everything except what you're watching.").foregroundStyle(.secondary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                row("rectangle.inset.filled", "Focus", "Only the window in front stays lit. Switch windows and the light follows.", .toggle)
+                row("pin.fill", "Pin", "Keep one window (like a video tab) lit even when you click away.", .pin)
+                row("crop", "Crop", "Drag a rectangle to keep just the video area lit. It moves with its window.", .crop)
+                row("xmark.circle", "Quit", "Quits the app instantly. Double-click any black area to turn off.", .quit)
+            }
+            Text("PixelFocus lives in your menu bar. Black pixels let the mini-LED display switch off its backlight zones, which saves battery.")
+                .font(.callout).foregroundStyle(.secondary)
+            Toggle("Open PixelFocus at login", isOn: $openAtLogin)
+            Toggle("Black out automatically when a video plays on battery", isOn: $autoVideo)
+            HStack {
+                Spacer()
+                Button("Done") { onDone(openAtLogin, autoVideo, false) }
+                Button("Try it now") { onDone(openAtLogin, autoVideo, true) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(26)
+        .frame(width: 520)
+    }
+
+    private func row(_ icon: String, _ title: String, _ text: String, _ a: HotKeyAction) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon).frame(width: 22).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(title).bold()
+                    Text(settings.key(a).display)
+                        .font(.system(.caption, design: .monospaced))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.15)))
+                }
+                Text(text).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Shows whether Accessibility access is granted (needed to find the video player), and
+/// re-checks every second while visible so it flips to "granted" as soon as the user allows it.
+struct AccessibilityStatus: View {
+    @State private var trusted = VideoLocator.isTrusted
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        HStack {
+            Image(systemName: trusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(trusted ? .green : .orange)
+            Text(trusted ? "Accessibility access granted" : "Needs Accessibility access to find the player")
+            Spacer()
+            if !trusted {
+                Button("Grant Access…") {
+                    VideoLocator.requestTrust()
+                    VideoLocator.openAccessibilitySettings()
+                }
+            }
+        }
+        .onReceive(tick) { _ in trusted = VideoLocator.isTrusted }
+    }
+}

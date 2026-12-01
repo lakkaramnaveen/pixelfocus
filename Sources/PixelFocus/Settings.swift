@@ -1,0 +1,97 @@
+import Foundation
+import Combine
+import PixelFocusCore
+
+/// The `.app` bundle containing this executable, resolved from the real process path, so it is
+/// correct even when the CLI runs through a symlink such as /opt/homebrew/bin/pixelfocus.
+let enclosingAppURL: URL? = {
+    var buf = [CChar](repeating: 0, count: 4096)
+    guard proc_pidpath(getpid(), &buf, UInt32(buf.count)) > 0 else { return nil }
+    let app = URL(fileURLWithPath: String(cString: buf)).resolvingSymlinksInPath()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    return app.pathExtension == "app" ? app : nil
+}()
+
+/// Version from Info.plist (works for the CLI too, via `enclosingAppURL`).
+let appVersion: String = {
+    let key = "CFBundleShortVersionString"
+    if let v = Bundle.main.infoDictionary?[key] as? String { return v }
+    return enclosingAppURL.flatMap { Bundle(url: $0)?.infoDictionary?[key] as? String } ?? "dev"
+}()
+
+/// Inter-process commands from the `pixelfocus` CLI to the running app.
+///
+/// Distributed notifications are visible to every process of the logged-in user. That's
+/// acceptable here: the worst a local process can do is toggle the overlay, which it could
+/// also do by simply running the CLI.
+enum Notify {
+    static let name = Notification.Name("com.pixelfocus.command")
+    static let reply = Notification.Name("com.pixelfocus.reply")
+}
+
+/// User preferences, persisted to UserDefaults (domain `com.pixelfocus.app`).
+/// Every property is `@Published` so SwiftUI and the controllers react to changes immediately.
+final class Settings: ObservableObject {
+    static let shared = Settings()
+    private let d = UserDefaults.standard
+
+    @Published var opacity: Double        { didSet { d.set(opacity, forKey: "opacity") } }
+    @Published var padding: Double        { didSet { d.set(padding, forKey: "padding") } }
+    @Published var blockClicks: Bool      { didSet { d.set(blockClicks, forKey: "blockClicks") } }
+    @Published var doubleClickExit: Bool  { didSet { d.set(doubleClickExit, forKey: "doubleClickExit") } }
+    @Published var showHints: Bool        { didSet { d.set(showHints, forKey: "showHints") } }
+    @Published var enableOnLaunch: Bool   { didSet { d.set(enableOnLaunch, forKey: "enableOnLaunch") } }
+    @Published var hasOnboarded: Bool     { didSet { d.set(hasOnboarded, forKey: "hasOnboarded") } }
+    @Published var keepMenuBar: Bool      { didSet { d.set(keepMenuBar, forKey: "keepMenuBar") } }
+    @Published var autoOnBattery: Bool    { didSet { d.set(autoOnBattery, forKey: "autoOnBattery") } }
+    @Published var autoVideo: AutoVideoMode { didSet { d.set(autoVideo.rawValue, forKey: "autoVideo") } }
+    /// Light only the video player (not the whole window) when focusing on a video.
+    /// Needs Accessibility permission; without it we fall back to the whole window.
+    @Published var videoOnly: Bool        { didSet { d.set(videoOnly, forKey: "videoOnly") } }
+    @Published var hotKeys: [HotKeyAction: HotKey] {
+        didSet {
+            let raw = Dictionary(uniqueKeysWithValues: hotKeys.map { ($0.key.rawValue, $0.value) })
+            d.set(try? JSONEncoder().encode(raw), forKey: "hotKeys")
+        }
+    }
+
+    private init() {
+        d.register(defaults: [
+            "opacity": 1.0, "padding": 0.0, "blockClicks": true, "doubleClickExit": true,
+            "showHints": true, "enableOnLaunch": false, "hasOnboarded": false,
+            "keepMenuBar": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
+            "videoOnly": true,
+        ])
+        opacity = d.double(forKey: "opacity")
+        padding = d.double(forKey: "padding")
+        blockClicks = d.bool(forKey: "blockClicks")
+        doubleClickExit = d.bool(forKey: "doubleClickExit")
+        showHints = d.bool(forKey: "showHints")
+        enableOnLaunch = d.bool(forKey: "enableOnLaunch")
+        hasOnboarded = d.bool(forKey: "hasOnboarded")
+        keepMenuBar = d.bool(forKey: "keepMenuBar")
+        autoOnBattery = d.bool(forKey: "autoOnBattery")
+        autoVideo = AutoVideoMode(rawValue: d.string(forKey: "autoVideo") ?? "") ?? .onBattery
+        videoOnly = d.bool(forKey: "videoOnly")
+
+        var keys = Dictionary(uniqueKeysWithValues: HotKeyAction.allCases.map { ($0, $0.defaultKey) })
+        if let data = d.data(forKey: "hotKeys"),
+           let raw = try? JSONDecoder().decode([String: HotKey].self, from: data) {
+            for (k, v) in raw { if let a = HotKeyAction(rawValue: k) { keys[a] = v } }
+        }
+        hotKeys = keys
+    }
+
+    func key(_ a: HotKeyAction) -> HotKey { hotKeys[a] ?? a.defaultKey }
+
+    func resetHotKeys() {
+        hotKeys = Dictionary(uniqueKeysWithValues: HotKeyAction.allCases.map { ($0, $0.defaultKey) })
+    }
+
+    func resetAll() {
+        opacity = 1; padding = 0; blockClicks = true; doubleClickExit = true
+        showHints = true; enableOnLaunch = false; keepMenuBar = false; autoOnBattery = false
+        autoVideo = .onBattery; videoOnly = true
+        resetHotKeys()
+    }
+}
