@@ -40,7 +40,8 @@ final class FocusController {
     private let mask = MaskController()
     private let policy = PollingPolicy()
 
-    private var hole: CGRect?
+    /// What's lit right now (one area, or several in multi mode).
+    private var holes: [Hole] = []
     private var appliedRects: [CGRect] = []
     private var needsApply = true
     private var timer: Timer?
@@ -90,7 +91,7 @@ final class FocusController {
             removeMouseMonitor()
             mask.hide()
             mode = .follow
-            hole = nil
+            holes = []
             appliedRects = []
         }
         onStateChange?()
@@ -171,29 +172,29 @@ final class FocusController {
     private func refresh() {
         guard isActive else { return }
         let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding))
-        let result = resolver.resolve(mode: mode, source: source, previous: hole)
+        let result = resolver.resolve(mode: mode, source: source, previous: holes.first?.rect)
 
         let modeChanged = result.mode != mode
         mode = result.mode
         if let e = result.event { onEvent?(e) }
 
         if blackoutPaused {
-            hole = result.hole
+            holes = result.holes
             needsApply = true      // re-apply once the pause ends
             if modeChanged { onStateChange?() }
             return
         }
 
-        if result.hole != hole || needsApply {
-            hole = result.hole
+        if result.holes != holes || needsApply {
+            holes = result.holes
             needsApply = false
             lastChange = now
             let screens = ScreenInfo.current
             let keepMenuBar = settings.keepMenuBar || forceMenuBar
-            let rects = MaskLayout.rects(screens: screens, hole: hole, keepMenuBar: keepMenuBar)
-            // Round the hole's corners only when it is a window (not a crop or a video player).
-            let corners = settings.roundCorners && mode.holeIsWindow
-                ? MaskLayout.cornerPatches(screens: screens, hole: hole,
+            let rects = MaskLayout.rects(screens: screens, holes: holes.map(\.rect), keepMenuBar: keepMenuBar)
+            // Round corners only for areas that are whole windows (not crops or video players).
+            let corners = settings.roundCorners
+                ? MaskLayout.cornerPatches(screens: screens, holes: holes,
                                            radius: Self.windowCornerRadius + CGFloat(settings.padding),
                                            keepMenuBar: keepMenuBar)
                 : []

@@ -17,6 +17,7 @@ func printHelp() {
       follow              follow whichever window is focused (default)
       crop                drag to choose exactly which area stays visible
       video               light only the video player (needs Accessibility access)
+      add                 add the focused window to the visible areas (several at once)
       app <bundle-id> <window|video|off|remove> [darkness]
                           per-app rule, e.g. app com.apple.Terminal window 80
       login <on|off>      open at login (restarts PixelFocus if it ever crashes)
@@ -34,7 +35,7 @@ func printHelp() {
     The same commands work as links, e.g. from the Shortcuts app ("Open URLs"):
       pixelfocus://on   pixelfocus://video   pixelfocus://darkness?value=80
 
-    Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘V video · ⌃⌥⌘D deep focus · ⌃⌥⌘Q quit
+    Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘V video · ⌃⌥⌘A add window · ⌃⌥⌘D deep focus · ⌃⌥⌘Q quit
     Double-click any black area to turn focus mode off.
     """)
 }

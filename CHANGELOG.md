@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0
+- **Several areas at once.** Keep more than one window or area lit, e.g. a video next to a terminal, or windows on two displays:
+  - **Crop (⌃⌥⌘C)**: hold ⇧ while clicking windows or dragging areas to pick several, then press Return. Picks can be on different displays; ⇧-clicking a picked window removes it.
+  - **Add Current Window (⌃⌥⌘A)**, also in the menu and as `pixelfocus add`: adds the window you're in to what's already visible (starting from follow mode, it pins the first one).
+  - Each part tracks its own window. A closed window drops out of the set; a minimized one comes back when restored. When nothing is left, PixelFocus goes back to following focus. Rounded corners apply to each window, but never black out part of another lit area.
+- Tests: 93 unit tests (multi-area tiling without overlaps, overlapping areas, corner handling, per-part tracking).
+
 ## 1.7.0
 - **Per-app settings.** Each app can have its own behavior: *Whole window*, *Video player only* (browsers: only the player stays lit, and it follows you between windows) or *Don't black out* (calls, presenting), plus its own darkness. Set them from the menu bar (**For ‹app› ▸**), in Settings → Apps (with suggestions: browsers → video player, Zoom/Teams/FaceTime → don't black out), or with `pixelfocus app <bundle-id> <window|video|off|remove> [darkness]`.
 - **Rounded corners.** The black now follows the window's rounded corners instead of leaving the desktop showing in them (Settings → "Match rounded window corners"; radius taken from macOS). Corners on a screen edge, crops and video players stay square.

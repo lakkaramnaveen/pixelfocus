@@ -245,6 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .pin: togglePin()
         case .crop: startCrop()
         case .video: focusVideo()
+        case .addWindow: addCurrentWindow()
         case .deepFocus: deepFocus.isActive ? endDeepFocusEarly() : showDeepFocus()
         case .quit: quit()
         }
@@ -265,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .follow: followFocus()
         case .crop: startCrop()
         case .video: focusVideo()
+        case .add: addCurrentWindow()
         case .deepFocus(let minutes):
             if deepFocus.isActive { showDeepFocusRemaining() }
             else if let minutes { startDeepFocusWithFrontmostApp(minutes: minutes) }
@@ -378,15 +380,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.hint("Window pinned · \(self.settings.key(.toggle).display) to turn off")
             case .rect(let r):
                 self.focus.resume()
-                // Anchor to the window underneath so the crop moves with it.
-                if let w = self.focus.window(at: CGPoint(x: r.midX, y: r.midY)),
-                   Geometry.coverage(of: r, in: w.frame) > 0.6 {
-                    self.focus.setMode(.crop(anchor: w.id, rect: Geometry.relative(r, to: w.frame)))
-                } else {
-                    self.focus.setMode(.crop(anchor: nil, rect: r))
+                if case .crop(let anchor, let rect) = self.cropTarget(for: r) {
+                    self.focus.setMode(.crop(anchor: anchor, rect: rect))
                 }
                 self.hint("Area cropped · \(self.settings.key(.crop).display) to re-crop · \(self.settings.key(.toggle).display) to turn off")
+            case .multi(let picks):
+                self.focus.resume()
+                let targets = picks.map { pick -> FocusTarget in
+                    switch pick {
+                    case .window(let w): return .window(w.id)
+                    case .rect(let r): return self.cropTarget(for: r)
+                    }
+                }
+                self.focus.setMode(.multi(targets))
+                self.hint("\(targets.count) areas visible · \(self.settings.key(.addWindow).display) adds the current window")
             }
+        }
+    }
+
+    /// A dragged rectangle, anchored to the window underneath when it lies mostly inside one,
+    /// so the area moves with that window; otherwise fixed on screen.
+    private func cropTarget(for r: NSRect) -> FocusTarget {
+        if let w = focus.window(at: CGPoint(x: r.midX, y: r.midY)), Geometry.coverage(of: r, in: w.frame) > 0.6 {
+            return .crop(anchor: w.id, rect: Geometry.relative(r, to: w.frame))
+        }
+        return .crop(anchor: nil, rect: r)
+    }
+
+    /// Adds the focused window to what's visible: pin → two windows, crop → crop + window, and so
+    /// on. In follow mode it simply pins the window (then add the next one).
+    @objc func addCurrentWindow() {
+        guard let w = focus.focusedWindow() else {
+            hint("Click the window you want to add, then press \(settings.key(.addWindow).display)")
+            return
+        }
+        automation.userSetEnabled(true, onBattery: power.onBattery)
+        var targets: [FocusTarget] = []
+        if focus.isEnabled {
+            switch focus.mode {
+            case .follow: break
+            case .pin(let id): targets = [.window(id)]
+            case .crop(let anchor, let rect): targets = [.crop(anchor: anchor, rect: rect)]
+            case .video(let id, let rect): targets = [rect.map { .crop(anchor: id, rect: $0) } ?? .window(id)]
+            case .multi(let t): targets = t
+            }
+        }
+        if targets.contains(.window(w.id)) {
+            hint("That window is already visible")
+            return
+        }
+        targets.append(.window(w.id))
+        if targets.count == 1 {
+            focus.setMode(.pin(w.id))
+            hint("Window pinned · switch to another window and press \(settings.key(.addWindow).display) to add it")
+        } else {
+            focus.setMode(.multi(targets))
+            hint("\(targets.count) areas visible · \(settings.key(.toggle).display) to turn off")
         }
     }
 

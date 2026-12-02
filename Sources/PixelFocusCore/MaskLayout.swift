@@ -15,12 +15,32 @@ public enum MaskLayout {
     /// Black rectangles that cover every display except `hole` (and the menu bar, optionally).
     /// The hole is snapped outward to whole points so adjacent panels never leave hairline seams.
     public static func rects(screens: [ScreenInfo], hole: CGRect?, keepMenuBar: Bool) -> [CGRect] {
-        let snapped = hole?.integral
+        rects(screens: screens, holes: hole.map { [$0] } ?? [], keepMenuBar: keepMenuBar)
+    }
+
+    /// Black rectangles covering every display except all `holes`. Each hole is cut out of the
+    /// pieces left by the previous ones, so the result never overlaps (a few panes per hole).
+    public static func rects(screens: [ScreenInfo], holes: [CGRect], keepMenuBar: Bool) -> [CGRect] {
+        let snapped = holes.map(\.integral)
         return screens.flatMap { s -> [CGRect] in
             var area = s.frame
             if keepMenuBar { area.size.height -= s.menuBarHeight }
             guard area.height >= 1 else { return [] }
-            return Geometry.maskRects(screen: area, hole: snapped)
+            return snapped.reduce([area]) { pieces, hole in
+                pieces.flatMap { Geometry.maskRects(screen: $0, hole: hole) }
+            }
+        }
+    }
+
+    /// Corner patches for every window hole, minus any that would black out part of another
+    /// lit area (overlapping windows in a multi selection).
+    public static func cornerPatches(screens: [ScreenInfo], holes: [Hole], radius: CGFloat,
+                                     keepMenuBar: Bool) -> [CornerPatch] {
+        holes.enumerated().flatMap { i, h -> [CornerPatch] in
+            guard h.isWindow else { return [] }
+            let others = holes.enumerated().filter { $0.offset != i }.map(\.element.rect)
+            return cornerPatches(screens: screens, hole: h.rect, radius: radius, keepMenuBar: keepMenuBar)
+                .filter { p in !others.contains { $0.integral.intersects(p.rect) } }
         }
     }
 

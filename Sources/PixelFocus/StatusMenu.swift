@@ -69,11 +69,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(item(on ? "Turn Off Focus Mode" : "Turn On Focus Mode", #selector(AppDelegate.toggle), s.key(.toggle)))
         menu.addItem(.separator())
 
-        var isPin = false, isCrop = false, isVideo = false
+        var isPin = false, isCrop = false, isVideo = false, isMulti = false
         switch focus.mode {
         case .pin: isPin = true
         case .crop: isCrop = true
         case .video: isVideo = true
+        case .multi: isMulti = true
         case .follow: break
         }
 
@@ -90,6 +91,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         video.state = on && isVideo ? .on : .off
         video.toolTip = "Light only the playing video player"
         menu.addItem(video)
+        var addTitle = "Add Current Window"
+        if on, case .multi(let t) = focus.mode { addTitle += " (\(t.count) visible)" }
+        let add = item(addTitle, #selector(AppDelegate.addCurrentWindow), s.key(.addWindow))
+        add.state = on && isMulti ? .on : .off
+        add.toolTip = "Keep several windows or areas lit at once. Or hold ⇧ in Crop to pick several."
+        menu.addItem(add)
 
         menu.addItem(.separator())
         if app.deepFocus.isActive {

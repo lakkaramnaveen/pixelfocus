@@ -24,6 +24,7 @@ From a clone: `./install.sh`. To remove everything: `./uninstall.sh`.
 | **Focus** | ⌃⌥⌘B | Turn on or off. Only the frontmost window stays lit, and the lit area follows as you switch windows. |
 | **Pin** | ⌃⌥⌘P | Keep the current window lit even when you click elsewhere. |
 | **Crop** | ⌃⌥⌘C | Drag a rectangle to keep only that area lit (e.g. just the video in a browser tab). Click a window instead to keep all of it. The crop moves with its window. |
+| **Add window** | ⌃⌥⌘A | Keep several windows lit at once: press it in each window you want visible. Or hold ⇧ in Crop to pick several windows and areas (even on different displays), then press Return. |
 | **Video** | ⌃⌥⌘V | Light *only the video player* (not the whole browser window). The lit area follows the player as you scroll. Needs Accessibility access; without it, the whole window stays lit. |
 | **Deep Focus** | ⌃⌥⌘D | Restricted session for reading or studying: only the apps you choose can be used, Wi-Fi goes off, for 25 / 50 / 90 min or until you end it. |
 | **Quit** | ⌃⌥⌘Q | Quit instantly. |
@@ -86,7 +87,7 @@ Unplug, play a video, and choose **Measure Power Savings…** once. It switches 
 
 ```bash
 pixelfocus on | off | toggle
-pixelfocus pin | follow | crop | video
+pixelfocus pin | follow | crop | video | add
 pixelfocus app <bundle-id> <window|video|off|remove> [darkness]
 pixelfocus deep-focus [minutes|end]
 pixelfocus darkness 80
