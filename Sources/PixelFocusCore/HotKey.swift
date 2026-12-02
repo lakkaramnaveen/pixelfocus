@@ -42,7 +42,7 @@ public enum HotKeyAction: String, CaseIterable, Codable {
         case .crop:   return "Crop visible area"
         case .video:  return "Focus on the video player"
         case .deepFocus: return "Start / show Deep Focus"
-        case .addWindow: return "Add current window to the visible areas"
+        case .addWindow: return "Add / remove current window from the visible areas"
         case .quit:   return "Quit PixelFocus"
         }
     }

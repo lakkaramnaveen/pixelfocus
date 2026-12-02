@@ -91,11 +91,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         video.state = on && isVideo ? .on : .off
         video.toolTip = "Light only the playing video player"
         menu.addItem(video)
-        var addTitle = "Add Current Window"
+        let lit = on && focus.focusedWindow().map { focus.mode.targets.contains(.window($0.id)) } == true
+        var addTitle = lit ? "Remove Current Window" : "Add Current Window"
         if on, case .multi(let t) = focus.mode { addTitle += " (\(t.count) visible)" }
         let add = item(addTitle, #selector(AppDelegate.addCurrentWindow), s.key(.addWindow))
         add.state = on && isMulti ? .on : .off
-        add.toolTip = "Keep several windows or areas lit at once. Or hold ⇧ in Crop to pick several."
+        add.toolTip = "Keep several windows or areas lit at once (press again on a lit window to remove it). Or hold ⇧ in Crop to pick several."
         menu.addItem(add)
 
         menu.addItem(.separator())

@@ -87,4 +87,33 @@ final class MultiAreaTests: XCTestCase {
         XCTAssertTrue(FocusMode.multi([.crop(anchor: nil, rect: .zero), .window(3)]).needsTracking)
         XCTAssertEqual(FocusMode.multi([.window(1), .window(2)]).name, "multi 2")
     }
+
+    func testToggleWindowAddsAndRemoves() {
+        let area = CGRect(x: 10, y: 20, width: 300, height: 200)
+        // follow → pin → multi → back down.
+        var r = FocusMode.follow.togglingWindow(1)
+        XCTAssertEqual(r.mode, .pin(1)); XCTAssertTrue(r.added)
+        r = r.mode.togglingWindow(2)
+        XCTAssertEqual(r.mode, .multi([.window(1), .window(2)])); XCTAssertTrue(r.added)
+        r = r.mode.togglingWindow(1)
+        XCTAssertEqual(r.mode, .pin(2)); XCTAssertFalse(r.added)
+        r = r.mode.togglingWindow(2)
+        XCTAssertEqual(r.mode, .follow); XCTAssertFalse(r.added)
+        // A crop stays a crop when its window is toggled off again.
+        let crop = FocusMode.crop(anchor: 5, rect: area)
+        r = crop.togglingWindow(5)
+        XCTAssertEqual(r.mode, .multi([.crop(anchor: 5, rect: area), .window(5)]))
+        XCTAssertEqual(r.mode.togglingWindow(5).mode, crop)
+        // A video with a found player becomes an anchored crop part.
+        XCTAssertEqual(FocusMode.video(window: 3, rect: area).targets, [.crop(anchor: 3, rect: area)])
+        XCTAssertEqual(FocusMode.video(window: 3, rect: nil).togglingWindow(3).mode, .follow)
+    }
+
+    func testLightingPicksSmallestMode() {
+        let area = CGRect(x: 0, y: 0, width: 50, height: 50)
+        XCTAssertEqual(FocusMode.lighting([]), .follow)
+        XCTAssertEqual(FocusMode.lighting([.window(4)]), .pin(4))
+        XCTAssertEqual(FocusMode.lighting([.crop(anchor: nil, rect: area)]), .crop(anchor: nil, rect: area))
+        XCTAssertEqual(FocusMode.lighting([.window(4), .window(5)]), .multi([.window(4), .window(5)]))
+    }
 }

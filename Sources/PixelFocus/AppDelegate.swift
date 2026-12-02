@@ -407,35 +407,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .crop(anchor: nil, rect: r)
     }
 
-    /// Adds the focused window to what's visible: pin → two windows, crop → crop + window, and so
-    /// on. In follow mode it simply pins the window (then add the next one).
+    /// Adds the focused window to what's visible (pin → two windows, crop → crop + window…), or
+    /// takes it back out when it's already lit. In follow mode it simply pins the window.
     @objc func addCurrentWindow() {
         guard let w = focus.focusedWindow() else {
             hint("Click the window you want to add, then press \(settings.key(.addWindow).display)")
             return
         }
+        let current: FocusMode = focus.isEnabled ? focus.mode : .follow
+        let (next, added) = current.togglingWindow(w.id)
         automation.userSetEnabled(true, onBattery: power.onBattery)
-        var targets: [FocusTarget] = []
-        if focus.isEnabled {
-            switch focus.mode {
-            case .follow: break
-            case .pin(let id): targets = [.window(id)]
-            case .crop(let anchor, let rect): targets = [.crop(anchor: anchor, rect: rect)]
-            case .video(let id, let rect): targets = [rect.map { .crop(anchor: id, rect: $0) } ?? .window(id)]
-            case .multi(let t): targets = t
-            }
-        }
-        if targets.contains(.window(w.id)) {
-            hint("That window is already visible")
-            return
-        }
-        targets.append(.window(w.id))
-        if targets.count == 1 {
-            focus.setMode(.pin(w.id))
-            hint("Window pinned · switch to another window and press \(settings.key(.addWindow).display) to add it")
-        } else {
-            focus.setMode(.multi(targets))
-            hint("\(targets.count) areas visible · \(settings.key(.toggle).display) to turn off")
+        focus.setMode(next)
+        let key = settings.key(.addWindow).display
+        switch (next, added) {
+        case (.pin, true):
+            hint("Window pinned · switch to another window and press \(key) to add it")
+        case (.multi(let t), true):
+            hint("\(t.count) areas visible · \(key) on a lit window removes it")
+        case (.follow, false):
+            hint("Window removed · following the focused window")
+        default:
+            hint("Window removed · \(next.targets.count) area\(next.targets.count == 1 ? "" : "s") visible")
         }
     }
 

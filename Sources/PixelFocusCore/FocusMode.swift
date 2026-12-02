@@ -57,6 +57,43 @@ public enum FocusMode: Equatable {
         }
     }
 
+    /// The parts this mode lights, as a multi selection would hold them (empty for `follow`).
+    public var targets: [FocusTarget] {
+        switch self {
+        case .follow: return []
+        case .pin(let id): return [.window(id)]
+        case .crop(let anchor, let rect): return [.crop(anchor: anchor, rect: rect)]
+        case .video(let id, let rect): return [rect.map { .crop(anchor: id, rect: $0) } ?? .window(id)]
+        case .multi(let t): return t
+        }
+    }
+
+    /// The smallest mode that lights exactly `targets`: none → follow, one window → pin,
+    /// one area → crop, several → multi.
+    public static func lighting(_ targets: [FocusTarget]) -> FocusMode {
+        switch targets.count {
+        case 0: return .follow
+        case 1:
+            switch targets[0] {
+            case .window(let id): return .pin(id)
+            case .crop(let anchor, let rect): return .crop(anchor: anchor, rect: rect)
+            }
+        default: return .multi(targets)
+        }
+    }
+
+    /// Adds window `id` to what's lit, or takes it out when it's already a whole-window part.
+    /// Returns the new mode and whether the window was added (false = removed).
+    public func togglingWindow(_ id: UInt32) -> (mode: FocusMode, added: Bool) {
+        var t = targets
+        if let i = t.firstIndex(of: .window(id)) {
+            t.remove(at: i)
+            return (.lighting(t), false)
+        }
+        t.append(.window(id))
+        return (.lighting(t), true)
+    }
+
     public var name: String {
         switch self {
         case .follow: return "follow"

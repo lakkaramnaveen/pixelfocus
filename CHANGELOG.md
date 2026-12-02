@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.1
+- **Add Current Window (⌃⌥⌘A) now also removes.** Pressing it in a window that's already lit takes it back out of the set; the menu item reads "Remove Current Window" then. Removing down to one window pins it, removing the last goes back to following focus.
+- Tests: 95 unit tests.
+
 ## 1.8.0
 - **Several areas at once.** Keep more than one window or area lit, e.g. a video next to a terminal, or windows on two displays:
   - **Crop (⌃⌥⌘C)**: hold ⇧ while clicking windows or dragging areas to pick several, then press Return. Picks can be on different displays; ⇧-clicking a picked window removes it.
