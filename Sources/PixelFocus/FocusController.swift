@@ -67,6 +67,7 @@ final class FocusController {
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
         on(nc, NSApplication.didChangeScreenParametersNotification) { [weak self] in
             self?.mask.reset()
+            self?.dropOffscreenCrops()
             self?.invalidate()
         }
     }
@@ -99,8 +100,16 @@ final class FocusController {
 
     /// Switches mode and turns focus mode on if needed.
     func setMode(_ m: FocusMode) {
-        mode = m
+        mode = m.droppingOffscreenCrops(screens: NSScreen.screens.map(\.frame)) ?? m
         if isEnabled { invalidate() } else { setEnabled(true) }
+        onStateChange?()
+    }
+
+    /// A display was removed: fixed crops on it would leave nothing lit anywhere.
+    private func dropOffscreenCrops() {
+        guard isEnabled, let next = mode.droppingOffscreenCrops(screens: NSScreen.screens.map(\.frame)) else { return }
+        mode = next
+        onEvent?(.areaOffscreen)
         onStateChange?()
     }
 

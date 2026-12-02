@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         focus.onStateChange = { [weak self] in self?.stateChanged() }
         focus.onEvent = { [weak self] e in
             if e == .targetClosed { self?.targetClosed() }
+            if e == .areaOffscreen { self?.hint("Display disconnected · its area is no longer lit") }
         }
         focus.onDoubleClickBlack = { [weak self] in
             guard let self, self.settings.doubleClickExit else { return }

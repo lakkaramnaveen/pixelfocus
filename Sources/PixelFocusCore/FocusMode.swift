@@ -82,6 +82,20 @@ public enum FocusMode: Equatable, Codable {
         }
     }
 
+    /// Drops fixed crops that no longer touch any display (the display they were on was
+    /// unplugged), which would otherwise leave every screen black. Anchored parts move with their
+    /// window and are left alone. Returns nil when nothing changes.
+    public func droppingOffscreenCrops(screens: [CGRect]) -> FocusMode? {
+        func visible(_ r: CGRect) -> Bool {
+            screens.contains { let i = $0.intersection(r); return !i.isNull && i.width >= 1 && i.height >= 1 }
+        }
+        guard !screens.isEmpty else { return nil }   // mid-reconfiguration: no displays listed yet
+        let t = targets
+        let kept = t.filter { if case .crop(nil, let r) = $0 { return visible(r) } else { return true } }
+        guard kept.count != t.count else { return nil }
+        return .lighting(kept)
+    }
+
     /// Adds window `id` to what's lit, or takes it out when it's already a whole-window part.
     /// Returns the new mode and whether the window was added (false = removed).
     public func togglingWindow(_ id: UInt32) -> (mode: FocusMode, added: Bool) {
@@ -108,6 +122,8 @@ public enum FocusMode: Equatable, Codable {
 public enum ResolutionEvent: Equatable {
     /// The pinned or cropped window was closed; the mode fell back to `.follow`.
     case targetClosed
+    /// A fixed area's display was disconnected, so the area was dropped.
+    case areaOffscreen
 }
 
 public struct Resolution: Equatable {
