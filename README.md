@@ -121,7 +121,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
 Everything runs in user space. It never touches firmware, and quitting puts everything back (including Wi-Fi after Deep Focus).
 
-**Light and reliable.** With focus mode off it uses no CPU at all. With it on, it uses about 0.5% CPU and almost no idle wakeups. With Open at Login on, it runs as a launch agent that macOS restarts if it ever crashes.
+**Light and reliable.** With focus mode off it uses no CPU at all. With it on, it uses about 0.5% CPU and almost no idle wakeups. With Open at Login on, it runs as a launch agent that macOS restarts if it ever crashes, with your blackout (same windows and areas) put back.
 
 ## Develop
 

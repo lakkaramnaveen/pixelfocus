@@ -110,6 +110,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let cmd = launchCommand { handle(cmd) }
         } else if let cmd = launchCommand {
             handle(cmd)
+        } else if restoreSession() {
+            // Back after a crash: the user's blackout matters more than launch options.
         } else if !settings.hasOnboarded {
             showOnboarding()
         } else if settings.enableOnLaunch {
@@ -142,6 +144,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rememberTarget()
         if case .video = focus.mode {} else { ruleVideoActive = false }
         applyAppRule()
+        saveSession()
+    }
+
+    // MARK: - Crash recovery
+
+    private static let sessionKey = "focusSession"
+    private var savedSessionMode: FocusMode??
+
+    /// Keeps a record of what's lit so a crash restart can put it back (see `FocusSessionRecord`).
+    /// Writes only on real changes: a video's player rect moves while scrolling, so it's stored
+    /// as "the whole window" and re-found after a restore.
+    private func saveSession() {
+        var mode: FocusMode? = focus.isEnabled ? focus.mode : nil
+        if case .video(let id, _)? = mode { mode = .video(window: id, rect: nil) }
+        guard savedSessionMode != .some(mode) else { return }
+        savedSessionMode = .some(mode)
+        let d = UserDefaults.standard
+        if let mode, let data = FocusSessionRecord(mode: mode).encoded() {
+            d.set(data, forKey: Self.sessionKey)
+        } else {
+            d.removeObject(forKey: Self.sessionKey)
+        }
+    }
+
+    /// After an unexpected exit, turns focus back on with the same windows and areas. Windows
+    /// that are gone by now simply drop out (the resolver falls back to following focus).
+    /// Returns whether a session was restored.
+    private func restoreSession() -> Bool {
+        let d = UserDefaults.standard
+        guard var rec = FocusSessionRecord.decode(d.data(forKey: Self.sessionKey)) else { return false }
+        guard rec.shouldRestore(now: Date()) else {
+            d.removeObject(forKey: Self.sessionKey)   // it crashed right after the last restore
+            return false
+        }
+        rec.restoredAt = Date()
+        d.set(rec.encoded(), forKey: Self.sessionKey)
+        savedSessionMode = .some(rec.mode)
+        automation.userSetEnabled(true, onBattery: power.onBattery)
+        focus.setMode(rec.mode)
+        if case .video = rec.mode { rescanVideo(fullScan: true) }
+        hint("PixelFocus restarted · focus restored")
+        return true
     }
 
     // MARK: - Per-app rules

@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// One part of a multi-area selection.
-public enum FocusTarget: Equatable {
+public enum FocusTarget: Equatable, Codable {
     /// A whole window (tracked as it moves).
     case window(UInt32)
     /// A rectangle: relative to `anchor`'s top-left when anchored, otherwise fixed and global.
@@ -23,7 +23,7 @@ public struct Hole: Equatable {
 }
 
 /// What stays visible while focus mode is on.
-public enum FocusMode: Equatable {
+public enum FocusMode: Equatable, Codable {
     /// The frontmost app's main window; the visible area follows as focus changes.
     case follow
     /// One specific window, regardless of focus.

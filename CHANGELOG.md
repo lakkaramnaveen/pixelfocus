@@ -2,7 +2,8 @@
 
 ## 1.8.1
 - **Add Current Window (⌃⌥⌘A) now also removes.** Pressing it in a window that's already lit takes it back out of the set; the menu item reads "Remove Current Window" then. Removing down to one window pins it, removing the last goes back to following focus.
-- Tests: 95 unit tests.
+- **Focus survives a crash.** If PixelFocus ever quits unexpectedly, the login agent restarts it within seconds, and now the blackout comes back with the same windows and areas instead of the screen staying fully lit. Windows closed in the meantime drop out. If it crashes again within a minute of restoring, it starts with focus off, so a bad session can't cause a crash loop. A normal quit or turning focus off clears the saved session.
+- Tests: 98 unit tests.
 
 ## 1.8.0
 - **Several areas at once.** Keep more than one window or area lit, e.g. a video next to a terminal, or windows on two displays:
