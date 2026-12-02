@@ -11,7 +11,8 @@ final class MultiAreaTests: XCTestCase {
         let b = CGRect(x: 600, y: 400, width: 200, height: 300)
         let rects = MaskLayout.rects(screens: [screen], holes: [a, b], keepMenuBar: false)
         // Black area = screen − both holes, and no pane overlaps a hole or another pane.
-        XCTAssertEqual(area(rects), 1000 * 800 - 300 * 200 - 200 * 300)
+        let screenArea: CGFloat = 1000 * 800, holesArea: CGFloat = 300 * 200 + 200 * 300
+        XCTAssertEqual(area(rects), screenArea - holesArea)
         for r in rects { XCTAssertFalse(r.intersects(a)); XCTAssertFalse(r.intersects(b)) }
         for (i, r) in rects.enumerated() { for s in rects[(i + 1)...] { XCTAssertTrue(r.intersection(s).isEmpty) } }
     }
@@ -20,8 +21,9 @@ final class MultiAreaTests: XCTestCase {
         let a = CGRect(x: 100, y: 100, width: 400, height: 400)
         let b = CGRect(x: 300, y: 300, width: 400, height: 400)
         let rects = MaskLayout.rects(screens: [screen], holes: [a, b], keepMenuBar: false)
-        let union = 400.0 * 400 * 2 - 200 * 200
-        XCTAssertEqual(area(rects), 1000 * 800 - union)
+        let union: CGFloat = 400 * 400 * 2 - 200 * 200
+        let screenArea: CGFloat = 1000 * 800
+        XCTAssertEqual(area(rects), screenArea - union)
     }
 
     func testSingleHoleMatchesOldBehavior() {
