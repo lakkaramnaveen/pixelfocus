@@ -4,7 +4,7 @@ import Foundation
 /// the URL scheme (`pixelfocus://darkness?value=80`, usable from Shortcuts, Raycast, Alfred,
 /// Stream Deck…) and the wire format between the CLI and the running app.
 public enum Command: Equatable {
-    case on, off, toggle, pin, follow, crop, video, settings, status, measure, quit, uninstall
+    case on, off, toggle, pin, follow, crop, video, add, settings, status, measure, quit, uninstall
     /// Blackout opacity, 0.5…1.0.
     case darkness(Double)
     /// Video automation mode.
@@ -15,13 +15,24 @@ public enum Command: Equatable {
     case deepFocusEnd
     /// Open at login on/off.
     case login(Bool)
+    /// Per-app rule: behavior nil = remove the rule. `pixelfocus app <bundle-id> <window|video|off|remove> [darkness]`
+    case appRule(bundleID: String, behavior: AppBehavior?, darkness: Double?)
 
-    public static let simpleNames = ["on", "off", "toggle", "pin", "follow", "crop", "video",
+    public static let simpleNames = ["on", "off", "toggle", "pin", "follow", "crop", "video", "add",
                                      "settings", "status", "measure", "quit", "uninstall"]
 
     /// Parses CLI-style input: `["on"]`, `["darkness", "80"]`, or the wire form `["darkness:0.8"]`.
     public init?(arguments: [String]) {
         guard let first = arguments.first?.lowercased() else { return nil }
+        // Multi-value: `app <bundle-id> <behavior> [darkness]`, wire form `app:<bundle-id>|<behavior>|<darkness>`.
+        if first == "app" || first.hasPrefix("app:") {
+            let fields = first == "app"
+                ? Array(arguments.dropFirst())
+                : arguments[0].dropFirst(4).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard let rule = Command.parseAppRule(fields) else { return nil }
+            self = rule
+            return
+        }
         let parts = first.split(separator: ":", maxSplits: 1).map(String.init)
         let name = parts[0]
         let value = parts.count > 1 ? parts[1] : arguments.dropFirst().first
@@ -54,6 +65,7 @@ public enum Command: Equatable {
         case "follow": self = .follow
         case "crop": self = .crop
         case "video": self = .video
+        case "add": self = .add
         case "settings", "preferences": self = .settings
         case "status": self = .status
         case "measure": self = .measure
@@ -87,6 +99,25 @@ public enum Command: Equatable {
         }
     }
 
+    static func parseAppRule(_ f: [String]) -> Command? {
+        guard f.count >= 2, !f[0].isEmpty, f[0].contains(".") else { return nil }
+        let behavior: AppBehavior?
+        switch f[1].lowercased() {
+        case "window": behavior = .window
+        case "video", "videoplayer", "video-player": behavior = .videoPlayer
+        case "off", "noblackout", "no-blackout", "none": behavior = .noBlackout
+        case "remove", "default", "reset": behavior = nil
+        default: return nil
+        }
+        var darkness: Double?
+        if f.count >= 3, !f[2].isEmpty {
+            guard let v = Double(f[2]), let d = normalizeDarkness(v) else { return nil }
+            darkness = d
+        }
+        if behavior == nil && darkness != nil { return nil }
+        return .appRule(bundleID: f[0], behavior: behavior, darkness: darkness)
+    }
+
     /// Accepts 50–100 (percent) or 0.5–1.0; anything else is rejected rather than clamped,
     /// so a typo can't silently produce a surprising result.
     static func normalizeDarkness(_ v: Double) -> Double? {
@@ -102,6 +133,10 @@ public enum Command: Equatable {
         case .deepFocus(let m): return m.map { "deep-focus:\($0)" } ?? "deep-focus:start"
         case .deepFocusEnd: return "deep-focus:end"
         case .login(let on): return "login:\(on ? "on" : "off")"
+        case .appRule(let id, let b, let d):
+            let name: String
+            switch b { case .window?: name = "window"; case .videoPlayer?: name = "video"; case .noBlackout?: name = "off"; case nil: name = "remove" }
+            return "app:\(id)|\(name)|\(d.map { "\($0)" } ?? "")"
         default: return String(describing: self)
         }
     }

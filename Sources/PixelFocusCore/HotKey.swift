@@ -33,7 +33,7 @@ public struct HotKey: Codable, Equatable, Hashable {
 }
 
 public enum HotKeyAction: String, CaseIterable, Codable {
-    case toggle, pin, crop, video, deepFocus, quit
+    case toggle, pin, crop, video, addWindow, deepFocus, quit
 
     public var title: String {
         switch self {
@@ -42,17 +42,18 @@ public enum HotKeyAction: String, CaseIterable, Codable {
         case .crop:   return "Crop visible area"
         case .video:  return "Focus on the video player"
         case .deepFocus: return "Start / show Deep Focus"
+        case .addWindow: return "Add / remove current window from the visible areas"
         case .quit:   return "Quit PixelFocus"
         }
     }
 
     public var id: UInt32 {
-        switch self { case .toggle: return 1; case .pin: return 2; case .crop: return 3; case .quit: return 4; case .video: return 5; case .deepFocus: return 6 }
+        switch self { case .toggle: return 1; case .pin: return 2; case .crop: return 3; case .quit: return 4; case .video: return 5; case .deepFocus: return 6; case .addWindow: return 7 }
     }
 
     public static func from(id: UInt32) -> HotKeyAction? { allCases.first { $0.id == id } }
 
-    // Virtual key codes: B=11, P=35, C=8, Q=12, V=9, D=2
+    // Virtual key codes: B=11, P=35, C=8, Q=12, V=9, D=2, A=0
     public var defaultKey: HotKey {
         let m = CarbonMods.control | CarbonMods.option | CarbonMods.cmd
         switch self {
@@ -61,6 +62,7 @@ public enum HotKeyAction: String, CaseIterable, Codable {
         case .crop:   return HotKey(keyCode: 8,  modifiers: m, key: "C")
         case .video:  return HotKey(keyCode: 9,  modifiers: m, key: "V")
         case .deepFocus: return HotKey(keyCode: 2, modifiers: m, key: "D")
+        case .addWindow: return HotKey(keyCode: 0, modifiers: m, key: "A")
         case .quit:   return HotKey(keyCode: 12, modifiers: m, key: "Q")
         }
     }

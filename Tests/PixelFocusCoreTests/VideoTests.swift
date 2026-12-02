@@ -124,3 +124,69 @@ final class VideoModeTests: XCTestCase {
         XCTAssertEqual(HotKeyAction.from(id: 5), .video)
     }
 }
+
+final class CornerAndStripTests: XCTestCase {
+    let screen = ScreenInfo(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), menuBarHeight: 33)
+
+    func testCornerPatchesForFloatingWindow() {
+        let hole = CGRect(x: 200, y: 100, width: 800, height: 600)
+        let p = MaskLayout.cornerPatches(screens: [screen], hole: hole, radius: 16, keepMenuBar: false)
+        XCTAssertEqual(p.count, 4)
+        XCTAssertEqual(p.first { $0.corner == .topLeft }?.rect, CGRect(x: 200, y: 684, width: 16, height: 16))
+        XCTAssertEqual(p.first { $0.corner == .bottomRight }?.rect, CGRect(x: 984, y: 100, width: 16, height: 16))
+    }
+
+    func testNoPatchesOnScreenEdgesOrFullScreen() {
+        // Maximized under the menu bar: left/right/bottom edges touch the screen; top touches the menu bar line.
+        let maxed = CGRect(x: 0, y: 0, width: 1728, height: 1084)
+        XCTAssertEqual(MaskLayout.cornerPatches(screens: [screen], hole: maxed, radius: 16, keepMenuBar: true).count, 0)
+        // Full screen: no patches.
+        XCTAssertEqual(MaskLayout.cornerPatches(screens: [screen], hole: screen.frame, radius: 16, keepMenuBar: false).count, 0)
+        // Window flush with the left edge: only the right-hand corners.
+        let left = CGRect(x: 0, y: 100, width: 800, height: 600)
+        XCTAssertEqual(Set(MaskLayout.cornerPatches(screens: [screen], hole: left, radius: 16, keepMenuBar: false).map { "\($0.corner)" }),
+                       ["topRight", "bottomRight"])
+    }
+
+    func testNoPatchesWhenDisabledOrTiny() {
+        let hole = CGRect(x: 200, y: 100, width: 800, height: 600)
+        XCTAssertTrue(MaskLayout.cornerPatches(screens: [screen], hole: hole, radius: 0, keepMenuBar: false).isEmpty)
+        XCTAssertTrue(MaskLayout.cornerPatches(screens: [screen], hole: nil, radius: 16, keepMenuBar: false).isEmpty)
+        XCTAssertTrue(MaskLayout.cornerPatches(screens: [screen], hole: CGRect(x: 300, y: 300, width: 20, height: 20),
+                                               radius: 16, keepMenuBar: false).isEmpty)
+    }
+
+    func testStripsAreNeverMainWindows() {
+        // Real capture: Chrome's full-screen toolbar strip (1728×158) above a normal window.
+        let strip = WindowInfo(id: 1, pid: 9, frame: CGRect(x: 0, y: 926, width: 1728, height: 158))
+        let win = WindowInfo(id: 2, pid: 9, frame: CGRect(x: 200, y: 100, width: 1100, height: 800))
+        XCTAssertTrue(WindowSelector.isStrip(strip.frame))
+        XCTAssertFalse(WindowSelector.isMainSized(strip.frame))
+        let main = WindowSelector.mainWindow(of: 9, in: [strip, win])
+        XCTAssertEqual(main?.id, 2)
+        XCTAssertEqual(main?.frame, win.frame)            // strip not merged into the hole
+        XCTAssertNil(WindowSelector.mainWindow(of: 9, in: [strip]))   // only a strip: nothing to show
+        XCTAssertFalse(WindowSelector.isStrip(CGRect(x: 0, y: 0, width: 1728, height: 1084)))
+        XCTAssertFalse(WindowSelector.isStrip(CGRect(x: 0, y: 0, width: 700, height: 300)))   // autocomplete popup
+    }
+}
+
+final class HoleIsWindowTests: XCTestCase {
+    func testHoleIsWindow() {
+        XCTAssertTrue(FocusMode.follow.holeIsWindow)
+        XCTAssertTrue(FocusMode.pin(1).holeIsWindow)
+        XCTAssertTrue(FocusMode.video(window: 1, rect: nil).holeIsWindow)
+        XCTAssertFalse(FocusMode.video(window: 1, rect: CGRect(x: 0, y: 0, width: 10, height: 10)).holeIsWindow)
+        XCTAssertFalse(FocusMode.crop(anchor: 1, rect: .zero).holeIsWindow)
+    }
+}
+
+final class FullScreenLikeTests: XCTestCase {
+    func testFullScreenLike() {
+        let screens = [CGRect(x: 0, y: 0, width: 1728, height: 1117)]
+        XCTAssertTrue(WindowSelector.isFullScreenLike(CGRect(x: 0, y: 0, width: 1728, height: 1117), screens: screens))
+        XCTAssertTrue(WindowSelector.isFullScreenLike(CGRect(x: 0, y: 0, width: 1728, height: 1084), screens: screens))  // below the notch
+        XCTAssertFalse(WindowSelector.isFullScreenLike(CGRect(x: 200, y: 100, width: 1100, height: 800), screens: screens))
+        XCTAssertFalse(WindowSelector.isFullScreenLike(CGRect(x: 0, y: 0, width: 1728, height: 600), screens: screens))
+    }
+}

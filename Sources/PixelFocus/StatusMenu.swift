@@ -4,7 +4,10 @@ import PixelFocusCore
 /// Builds the menu-bar menu. Rebuilt on every open (`menuNeedsUpdate`), so it always shows
 /// the current mode and the user's current shortcuts, with no state to keep in sync.
 final class StatusMenu: NSObject, NSMenuDelegate {
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    /// No rebuilding while open: it would replace the darkness slider mid-drag. The menu is
+    /// rebuilt every time it opens anyway (`menuNeedsUpdate`).
+    private var isOpen = false
     private weak var app: AppDelegate?
 
     init(app: AppDelegate) {
@@ -18,6 +21,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) { rebuild(menu) }
+    func menuWillOpen(_ menu: NSMenu) { isOpen = true }
+    func menuDidClose(_ menu: NSMenu) { isOpen = false }
 
     /// Updates the icon (and the menu, in case it's open).
     func refresh() {
@@ -26,7 +31,32 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: on ? "rectangle.inset.filled" : "rectangle.dashed",
                                            accessibilityDescription: on ? "PixelFocus on" : "PixelFocus off")
         statusItem.button?.toolTip = "PixelFocus: \(app.focus.statusDescription)"
-        if let menu = statusItem.menu { rebuild(menu) }
+        updateCounter()
+        if !isOpen, let menu = statusItem.menu { rebuild(menu) }
+    }
+
+    /// The energy counter next to the icon. Hidden until savings have been measured, so it never
+    /// shows a misleading zero.
+    func updateCounter() {
+        guard let app, let button = statusItem.button else { return }
+        let meter = app.meter
+        var text: String?
+        if meter.isCalibrated {
+            switch Settings.shared.menuBarCounter {
+            case .allTime: text = EnergyFormat.format(meter.totals.allTime)
+            case .today: text = EnergyFormat.format(meter.totals.today)
+            case .now: text = meter.currentSavingsWatts.map { String(format: "%.1f W", $0) }
+            case .off: text = nil
+            }
+        }
+        if let text {
+            button.title = " " + text
+            button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize - 1, weight: .regular)
+            button.imagePosition = .imageLeading
+        } else {
+            button.title = ""
+            button.imagePosition = .imageOnly
+        }
     }
 
     private func rebuild(_ menu: NSMenu) {
@@ -39,11 +69,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(item(on ? "Turn Off Focus Mode" : "Turn On Focus Mode", #selector(AppDelegate.toggle), s.key(.toggle)))
         menu.addItem(.separator())
 
-        var isPin = false, isCrop = false, isVideo = false
+        var isPin = false, isCrop = false, isVideo = false, isMulti = false
         switch focus.mode {
         case .pin: isPin = true
         case .crop: isCrop = true
         case .video: isVideo = true
+        case .multi: isMulti = true
         case .follow: break
         }
 
@@ -60,6 +91,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         video.state = on && isVideo ? .on : .off
         video.toolTip = "Light only the playing video player"
         menu.addItem(video)
+        let lit = on && focus.focusedWindow().map { focus.mode.targets.contains(.window($0.id)) } == true
+        var addTitle = lit ? "Remove Current Window" : "Add Current Window"
+        if on, case .multi(let t) = focus.mode { addTitle += " (\(t.count) visible)" }
+        let add = item(addTitle, #selector(AppDelegate.addCurrentWindow), s.key(.addWindow))
+        add.state = on && isMulti ? .on : .off
+        add.toolTip = "Keep several windows or areas lit at once (press again on a lit window to remove it). Or hold ⇧ in Crop to pick several."
+        menu.addItem(add)
 
         menu.addItem(.separator())
         if app.deepFocus.isActive {
@@ -73,18 +111,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(df)
         }
 
+        addAppRuleItems(to: menu, app: app)
         addPowerItems(to: menu, app: app)
 
         menu.addItem(.separator())
-        let darkness = NSMenuItem(title: "Darkness", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        for v in [1.0, 0.9, 0.8, 0.7] {
-            let i = item("\(Int(v * 100))%", #selector(AppDelegate.setDarkness(_:)))
-            i.representedObject = v
-            i.state = abs(s.opacity - v) < 0.001 ? .on : .off
-            sub.addItem(i)
-        }
-        darkness.submenu = sub
+        let darkness = NSMenuItem()
+        darkness.view = DarknessSliderView(value: s.opacity) { [weak app] v in app?.setDarkness(v) }
         menu.addItem(darkness)
         let mb = item("Keep Menu Bar Visible", #selector(AppDelegate.toggleKeepMenuBar))
         mb.state = s.keepMenuBar ? .on : .off
@@ -100,6 +132,48 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(item("Welcome Guide", #selector(AppDelegate.showOnboarding)))
         menu.addItem(.separator())
         menu.addItem(item("Quit PixelFocus", #selector(AppDelegate.quit), s.key(.quit)))
+    }
+
+    /// "For Google Chrome ▸" — customize the app in front (opening our menu doesn't change it).
+    private func addAppRuleItems(to menu: NSMenu, app: AppDelegate) {
+        guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
+              let id = front.bundleIdentifier else { return }
+        let name = front.localizedName ?? id
+        let rule = AppRules.rule(for: id, in: Settings.shared.appRules)
+        let sub = NSMenu()
+
+        let standard = item("Default (whole window)", #selector(AppDelegate.setAppBehavior(_:)))
+        standard.representedObject = [id, name, ""]
+        standard.state = rule == nil ? .on : .off
+        sub.addItem(standard)
+        for b in AppBehavior.allCases {
+            let i = item(b.title, #selector(AppDelegate.setAppBehavior(_:)))
+            i.representedObject = [id, name, b.rawValue]
+            i.state = rule?.behavior == b ? .on : .off
+            if b == .videoPlayer && !VideoLocator.isTrusted { i.toolTip = "Needs Accessibility access (Settings → Video)" }
+            sub.addItem(i)
+        }
+        sub.addItem(.separator())
+        let header = NSMenuItem(title: "Darkness for \(name)", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        sub.addItem(header)
+        let levels = [("Default", "")] + [1.0, 0.9, 0.8, 0.7, 0.6, 0.5].map { ("\(Int($0 * 100))%", "\($0)") }
+        for (title, value) in levels {
+            let i = item(title, #selector(AppDelegate.setAppDarkness(_:)))
+            i.representedObject = [id, name, value]
+            let current = rule?.darkness.map { "\($0)" } ?? ""
+            i.state = current == value ? .on : .off
+            i.indentationLevel = 1
+            sub.addItem(i)
+        }
+
+        let parent = NSMenuItem(title: "For \(name)", action: nil, keyEquivalent: "")
+        parent.image = front.icon.map { icon in
+            NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in icon.draw(in: r); return true }
+        }
+        parent.submenu = sub
+        menu.addItem(.separator())
+        menu.addItem(parent)
     }
 
     /// Live battery draw and measured savings (hidden on Macs without a battery).
@@ -124,8 +198,43 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         } else {
             info("On power adapter")
         }
-        let today = meter.savedTodayWh
-        if today >= 0.01 { info(String(format: "Saved today: %.2f Wh", today)) }
+        if meter.isCalibrated {
+            let t = meter.totals
+            let saved = NSMenuItem(title: "Energy Saved: \(EnergyFormat.format(t.allTime))", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            func row(_ label: String, _ wh: Double) {
+                let i = NSMenuItem(title: "\(label)\t\(EnergyFormat.format(wh))", action: nil, keyEquivalent: "")
+                i.isEnabled = false
+                sub.addItem(i)
+            }
+            row("This hour", t.thisHour)
+            row("Today", t.today)
+            row("Last 7 days", t.week)
+            row("Last 30 days", t.month)
+            row("This year", t.year)
+            row("All time", t.allTime)
+            if let c = EnergyFormat.charges(t.allTime, fullChargeWh: r.fullChargeWh) {
+                let i = NSMenuItem(title: "\(c) of this Mac's battery", action: nil, keyEquivalent: "")
+                i.isEnabled = false
+                sub.addItem(.separator())
+                sub.addItem(i)
+            }
+            sub.addItem(.separator())
+            let header = NSMenuItem(title: "Show in Menu Bar", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            sub.addItem(header)
+            for c in MenuBarCounter.allCases {
+                let i = item(c.title, #selector(AppDelegate.setMenuBarCounter(_:)))
+                i.representedObject = c.rawValue
+                i.state = Settings.shared.menuBarCounter == c ? .on : .off
+                i.indentationLevel = 1
+                sub.addItem(i)
+            }
+            saved.submenu = sub
+            menu.addItem(saved)
+        } else {
+            info("Measure once to start counting energy saved")
+        }
         let measure = item(meter.model.wattsPerFullCoverage == nil ? "Measure Power Savings…" : "Re-measure Power Savings…",
                            #selector(AppDelegate.measurePower))
         measure.isEnabled = r.onBattery && !meter.isMeasuring
@@ -148,4 +257,53 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         return i
     }
+}
+
+/// Control Center–style darkness slider for the menu: drag to dim the black areas live.
+final class DarknessSliderView: NSView {
+    private let slider: NSSlider
+    private let onChange: (Double) -> Void
+
+    init(value: Double, onChange: @escaping (Double) -> Void) {
+        self.onChange = onChange
+        slider = NSSlider(value: value, minValue: 0.5, maxValue: 1.0, target: nil, action: nil)
+        super.init(frame: NSRect(x: 0, y: 0, width: 260, height: 52))
+
+        let title = NSTextField(labelWithString: "Darkness")
+        title.font = .menuFont(ofSize: 0).bold
+        title.textColor = .labelColor
+        let low = NSImageView(image: NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: "Lighter") ?? NSImage())
+        let high = NSImageView(image: NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Darker") ?? NSImage())
+        [low, high].forEach { $0.contentTintColor = .secondaryLabelColor; $0.symbolConfiguration = .init(pointSize: 11, weight: .regular) }
+
+        slider.isContinuous = true
+        slider.target = self
+        slider.action = #selector(changed)
+        slider.controlSize = .regular
+        slider.setAccessibilityLabel("Darkness")
+
+        for v in [title, low, slider, high] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        NSLayoutConstraint.activate([
+            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            title.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            low.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            low.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
+            slider.leadingAnchor.constraint(equalTo: low.trailingAnchor, constant: 6),
+            slider.trailingAnchor.constraint(equalTo: high.leadingAnchor, constant: -6),
+            slider.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
+            high.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            high.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func changed() {
+        // Snap to 5% steps like the Settings slider.
+        onChange((slider.doubleValue * 20).rounded() / 20)
+    }
+}
+
+private extension NSFont {
+    var bold: NSFont { NSFontManager.shared.convert(self, toHaveTrait: .boldFontMask) }
 }

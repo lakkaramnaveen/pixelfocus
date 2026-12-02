@@ -16,13 +16,32 @@ final class FocusController {
 
     private(set) var isEnabled = false
     private(set) var mode: FocusMode = .follow
+    /// Keep the menu bar lit regardless of the setting (Deep Focus: the way out must stay reachable).
+    var forceMenuBar = false {
+        didSet { if forceMenuBar != oldValue { invalidate() } }
+    }
+    /// Per-app darkness (an app rule); nil = the global setting.
+    var opacityOverride: Double? {
+        didSet { if opacityOverride != oldValue { invalidate() } }
+    }
+    /// An app rule says "don't black out" for the app in front: hide the mask, keep the mode.
+    var blackoutPaused = false {
+        didSet {
+            guard blackoutPaused != oldValue else { return }
+            if blackoutPaused { mask.hide(); appliedRects = [] }
+            invalidate()
+        }
+    }
+
+    private var opacity: Double { opacityOverride ?? settings.opacity }
 
     private let settings: Settings
     private let source = SystemWindowSource()
     private let mask = MaskController()
     private let policy = PollingPolicy()
 
-    private var hole: CGRect?
+    /// What's lit right now (one area, or several in multi mode).
+    private var holes: [Hole] = []
     private var appliedRects: [CGRect] = []
     private var needsApply = true
     private var timer: Timer?
@@ -48,6 +67,7 @@ final class FocusController {
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
         on(nc, NSApplication.didChangeScreenParametersNotification) { [weak self] in
             self?.mask.reset()
+            self?.dropOffscreenCrops()
             self?.invalidate()
         }
     }
@@ -72,7 +92,7 @@ final class FocusController {
             removeMouseMonitor()
             mask.hide()
             mode = .follow
-            hole = nil
+            holes = []
             appliedRects = []
         }
         onStateChange?()
@@ -80,8 +100,16 @@ final class FocusController {
 
     /// Switches mode and turns focus mode on if needed.
     func setMode(_ m: FocusMode) {
-        mode = m
+        mode = m.droppingOffscreenCrops(screens: NSScreen.screens.map(\.frame)) ?? m
         if isEnabled { invalidate() } else { setEnabled(true) }
+        onStateChange?()
+    }
+
+    /// A display was removed: fixed crops on it would leave nothing lit anywhere.
+    private func dropOffscreenCrops() {
+        guard isEnabled, let next = mode.droppingOffscreenCrops(screens: NSScreen.screens.map(\.frame)) else { return }
+        mode = next
+        onEvent?(.areaOffscreen)
         onStateChange?()
     }
 
@@ -108,7 +136,7 @@ final class FocusController {
     /// Fraction of the built-in display that is currently black, weighted by darkness (0…1).
     var builtInCoverage: Double {
         guard isActive, let screen = NSScreen.builtIn else { return 0 }
-        return MaskLayout.coverage(of: appliedRects, on: screen.frame) * settings.opacity
+        return MaskLayout.coverage(of: appliedRects, on: screen.frame) * opacity
     }
 
     /// The main window of a given app (used to pin a video player).
@@ -139,21 +167,47 @@ final class FocusController {
 
     private var isActive: Bool { isEnabled && !suspended && !displaysAsleep }
 
+    /// The system's window corner radius (16 pt on macOS 26+, 10 pt before), read from AppKit
+    /// once. The `_cornerRadius` key is private, so it's checked before use and has a fallback.
+    static let windowCornerRadius: CGFloat = {
+        let fallback: CGFloat = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? 16 : 10
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled],
+                         backing: .buffered, defer: true)
+        guard w.responds(to: NSSelectorFromString("_cornerRadius")),
+              let v = w.value(forKey: "_cornerRadius") as? CGFloat, (4...40).contains(v) else { return fallback }
+        return v
+    }()
+
     private func refresh() {
         guard isActive else { return }
         let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding))
-        let result = resolver.resolve(mode: mode, source: source, previous: hole)
+        let result = resolver.resolve(mode: mode, source: source, previous: holes.first?.rect)
 
         let modeChanged = result.mode != mode
         mode = result.mode
         if let e = result.event { onEvent?(e) }
 
-        if result.hole != hole || needsApply {
-            hole = result.hole
+        if blackoutPaused {
+            holes = result.holes
+            needsApply = true      // re-apply once the pause ends
+            if modeChanged { onStateChange?() }
+            return
+        }
+
+        if result.holes != holes || needsApply {
+            holes = result.holes
             needsApply = false
             lastChange = now
-            let rects = MaskLayout.rects(screens: ScreenInfo.current, hole: hole, keepMenuBar: settings.keepMenuBar)
-            mask.apply(rects: rects, opacity: CGFloat(settings.opacity), blockClicks: settings.blockClicks)
+            let screens = ScreenInfo.current
+            let keepMenuBar = settings.keepMenuBar || forceMenuBar
+            let rects = MaskLayout.rects(screens: screens, holes: holes.map(\.rect), keepMenuBar: keepMenuBar)
+            // Round corners only for areas that are whole windows (not crops or video players).
+            let corners = settings.roundCorners
+                ? MaskLayout.cornerPatches(screens: screens, holes: holes,
+                                           radius: Self.windowCornerRadius + CGFloat(settings.padding),
+                                           keepMenuBar: keepMenuBar)
+                : []
+            mask.apply(rects: rects, corners: corners, opacity: CGFloat(opacity), blockClicks: settings.blockClicks)
             appliedRects = rects
         }
         if modeChanged { onStateChange?() }

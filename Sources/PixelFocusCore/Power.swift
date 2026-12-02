@@ -7,9 +7,12 @@ public struct BatteryReading: Equatable {
     public var onBattery: Bool
     /// Energy left in watt-hours.
     public var remainingWh: Double
+    /// Energy in a full charge at today's battery health, in watt-hours (nil if unknown).
+    public var fullChargeWh: Double?
 
-    public init(watts: Double, onBattery: Bool, remainingWh: Double) {
+    public init(watts: Double, onBattery: Bool, remainingWh: Double, fullChargeWh: Double? = nil) {
         self.watts = watts; self.onBattery = onBattery; self.remainingWh = remainingWh
+        self.fullChargeWh = fullChargeWh
     }
 
     /// Parses IORegistry properties. `InstantAmperage` is a signed mA value that `ioreg` prints as
@@ -20,10 +23,12 @@ public struct BatteryReading: Equatable {
         let external = (p["ExternalConnected"] as? Bool) ?? false
         let capacity_mAh = number(p["AppleRawCurrentCapacity"]) ?? 0
         let discharging = !external && mA < 0
+        let full = number(p["AppleRawMaxCapacity"]).flatMap { $0 > 0 ? Double($0) * Double(mV) / 1_000_000 : nil }
         return BatteryReading(
             watts: discharging ? Double(-mA) * Double(mV) / 1_000_000 : 0,
             onBattery: !external,
-            remainingWh: Double(capacity_mAh) * Double(mV) / 1_000_000)
+            remainingWh: Double(capacity_mAh) * Double(mV) / 1_000_000,
+            fullChargeWh: full)
     }
 
     /// Reinterprets any integer representation as signed 64-bit (two's complement).
@@ -49,10 +54,31 @@ public struct SavingsModel: Codable, Equatable {
     /// Watts saved when 100% of the built-in display is black (nil until calibrated).
     public private(set) var wattsPerFullCoverage: Double?
     public private(set) var calibrations = 0
-    /// Watt-hours saved, keyed by local day ("2026-11-30").
+    /// Watt-hours saved, keyed by local day ("2026-11-30"). About two years are kept.
     public private(set) var savedWhByDay: [String: Double] = [:]
+    /// Watt-hours saved, keyed by local hour ("2026-11-30T14"). The last 48 hours are kept.
+    public private(set) var savedWhByHour: [String: Double] = [:]
+    /// Everything ever saved; never trimmed.
+    public private(set) var lifetimeWh: Double = 0
+
+    public static let keepDays = 800
+    public static let keepHours = 48
 
     public init() {}
+
+    // Older versions stored only `savedWhByDay`; decode what's there and derive the rest.
+    private enum CodingKeys: String, CodingKey {
+        case wattsPerFullCoverage, calibrations, savedWhByDay, savedWhByHour, lifetimeWh
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        wattsPerFullCoverage = try c.decodeIfPresent(Double.self, forKey: .wattsPerFullCoverage)
+        calibrations = try c.decodeIfPresent(Int.self, forKey: .calibrations) ?? 0
+        savedWhByDay = try c.decodeIfPresent([String: Double].self, forKey: .savedWhByDay) ?? [:]
+        savedWhByHour = try c.decodeIfPresent([String: Double].self, forKey: .savedWhByHour) ?? [:]
+        lifetimeWh = try c.decodeIfPresent(Double.self, forKey: .lifetimeWh) ?? savedWhByDay.values.reduce(0, +)
+    }
 
     public static let minSamples = 3
     public static let minCoverage = 0.05
@@ -78,15 +104,38 @@ public struct SavingsModel: Codable, Equatable {
         wattsPerFullCoverage.map { $0 * max(0, min(1, coverage)) }
     }
 
-    public mutating func addSaved(watts: Double, seconds: Double, day: String) {
+    public mutating func addSaved(watts: Double, seconds: Double, at date: Date, calendar: Calendar = .current) {
         guard watts > 0, seconds > 0 else { return }
-        savedWhByDay[day, default: 0] += watts * seconds / 3600
-        // Keep ~2 months of history.
-        if savedWhByDay.count > 62, let oldest = savedWhByDay.keys.min() { savedWhByDay[oldest] = nil }
+        let wh = watts * seconds / 3600
+        savedWhByDay[Self.dayKey(date, calendar: calendar), default: 0] += wh
+        savedWhByHour[Self.hourKey(date, calendar: calendar), default: 0] += wh
+        lifetimeWh += wh
+        // Keys sort chronologically, so trimming drops the oldest.
+        while savedWhByDay.count > Self.keepDays, let oldest = savedWhByDay.keys.min() { savedWhByDay[oldest] = nil }
+        while savedWhByHour.count > Self.keepHours, let oldest = savedWhByHour.keys.min() { savedWhByHour[oldest] = nil }
     }
 
     public func savedWh(day: String) -> Double { savedWhByDay[day] ?? 0 }
-    public var totalSavedWh: Double { savedWhByDay.values.reduce(0, +) }
+
+    /// The current clock hour.
+    public func savedThisHour(now: Date, calendar: Calendar = .current) -> Double {
+        savedWhByHour[Self.hourKey(now, calendar: calendar)] ?? 0
+    }
+
+    /// The last `days` calendar days including today (1 = today).
+    public func savedWh(lastDays days: Int, now: Date, calendar: Calendar = .current) -> Double {
+        guard days > 0, let first = calendar.date(byAdding: .day, value: -(days - 1), to: now) else { return 0 }
+        let from = Self.dayKey(first, calendar: calendar)
+        return savedWhByDay.filter { $0.key >= from }.values.reduce(0, +)
+    }
+
+    /// The calendar year containing `now`.
+    public func savedThisYear(now: Date, calendar: Calendar = .current) -> Double {
+        let prefix = String(format: "%04d-", calendar.component(.year, from: now))
+        return savedWhByDay.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +)
+    }
+
+    public var totalSavedWh: Double { lifetimeWh }
 
     public mutating func reset() { self = SavingsModel() }
 
@@ -99,5 +148,30 @@ public struct SavingsModel: Codable, Equatable {
     public static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    public static func hourKey(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day, .hour], from: date)
+        return String(format: "%04d-%02d-%02dT%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0)
+    }
+}
+
+/// Human-friendly energy amounts.
+public enum EnergyFormat {
+    /// "350 mWh", "4.2 Wh", "38 Wh", "1.25 kWh".
+    public static func format(_ wh: Double) -> String {
+        let v = max(0, wh)
+        if v < 1 { return String(format: "%.0f mWh", v * 1000) }
+        if v < 10 { return String(format: "%.1f Wh", v) }
+        if v < 1000 { return String(format: "%.0f Wh", v) }
+        return String(format: "%.2f kWh", v / 1000)
+    }
+
+    /// "≈ 12% of a full charge" or "≈ 3.4 full charges" (nil without a known capacity).
+    public static func charges(_ wh: Double, fullChargeWh: Double?) -> String? {
+        guard let full = fullChargeWh, full > 1, wh > 0 else { return nil }
+        let ratio = wh / full
+        if ratio < 1 { return String(format: "≈ %.0f%% of a full charge", ratio * 100) }
+        return String(format: "≈ %.1f full charges", ratio)
     }
 }

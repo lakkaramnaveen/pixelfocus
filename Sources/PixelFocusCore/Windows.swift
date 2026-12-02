@@ -28,7 +28,26 @@ public enum WindowSelector {
     public static let minMainSize = CGSize(width: 200, height: 150)
 
     public static func isMainSized(_ r: CGRect) -> Bool {
-        r.width >= minMainSize.width && r.height >= minMainSize.height
+        r.width >= minMainSize.width && r.height >= minMainSize.height && !isStrip(r)
+    }
+
+    /// Long thin windows are toolbars, not content. Chrome, for example, keeps its full-screen
+    /// toolbar (a 1728×158 strip) as a separate window, listed as on screen even while you're on
+    /// another desktop. A real window is never more than ~5:1.
+    public static let maxAspect: CGFloat = 5
+
+    public static func isStrip(_ r: CGRect) -> Bool {
+        guard r.width > 0, r.height > 0 else { return true }
+        return r.width / r.height > maxAspect || r.height / r.width > maxAspect
+    }
+
+    /// Whether a window fills a display (full screen, or full screen below the camera notch).
+    /// Used to recognise full-screen transitions, during which apps like Chrome replace the window.
+    public static func isFullScreenLike(_ r: CGRect, screens: [CGRect]) -> Bool {
+        screens.contains { s in
+            abs(r.minX - s.minX) < 2 && abs(r.width - s.width) < 2
+                && abs(r.minY - s.minY) < 2 && r.height >= s.height - 40
+        }
     }
 
     /// Drops windows that don't meaningfully overlap any display. Chrome, for example, keeps
@@ -49,17 +68,19 @@ public enum WindowSelector {
         guard let idx = windows.firstIndex(where: { $0.id == window.id }) else { return window.frame }
         var frame = window.frame
         for w in windows[..<idx]
-        where w.pid == window.pid && !isMainSized(w.frame) && w.frame.intersects(window.frame) {
+        where w.pid == window.pid && !isMainSized(w.frame) && !isStrip(w.frame) && w.frame.intersects(window.frame) {
             frame = frame.union(w.frame)
         }
         return frame
     }
 
     /// The app's main window: the topmost main-sized window plus its attached popups.
-    /// Falls back to the topmost window when the app only shows small ones.
+    /// Falls back to the topmost non-strip window when the app only shows small ones.
     public static func mainWindow(of pid: Int32, in windows: [WindowInfo]) -> WindowInfo? {
         let own = windows.filter { $0.pid == pid }
-        guard let main = own.first(where: { isMainSized($0.frame) }) else { return own.first }
+        guard let main = own.first(where: { isMainSized($0.frame) }) else {
+            return own.first { !isStrip($0.frame) }
+        }
         return WindowInfo(id: main.id, pid: pid, frame: attachedFrame(of: main, in: windows))
     }
 

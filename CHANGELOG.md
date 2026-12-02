@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.8.1
+- **Add Current Window (⌃⌥⌘A) now also removes.** Pressing it in a window that's already lit takes it back out of the set; the menu item reads "Remove Current Window" then. Removing down to one window pins it, removing the last goes back to following focus.
+- **Focus survives a crash.** If PixelFocus ever quits unexpectedly, the login agent restarts it within seconds, and now the blackout comes back with the same windows and areas instead of the screen staying fully lit. Windows closed in the meantime drop out. If it crashes again within a minute of restoring, it starts with focus off, so a bad session can't cause a crash loop. A normal quit or turning focus off clears the saved session.
+- **Unplugging a display no longer leaves everything black.** A fixed area (one not attached to a window) on a disconnected display is dropped: a selection with other parts keeps them, and if nothing is left PixelFocus follows the focused window again.
+- Tests: 99 unit tests.
+
+## 1.8.0
+- **Several areas at once.** Keep more than one window or area lit, e.g. a video next to a terminal, or windows on two displays:
+  - **Crop (⌃⌥⌘C)**: hold ⇧ while clicking windows or dragging areas to pick several, then press Return. Picks can be on different displays; ⇧-clicking a picked window removes it.
+  - **Add Current Window (⌃⌥⌘A)**, also in the menu and as `pixelfocus add`: adds the window you're in to what's already visible (starting from follow mode, it pins the first one).
+  - Each part tracks its own window. A closed window drops out of the set; a minimized one comes back when restored. When nothing is left, PixelFocus goes back to following focus. Rounded corners apply to each window, but never black out part of another lit area.
+- Tests: 93 unit tests (multi-area tiling without overlaps, overlapping areas, corner handling, per-part tracking).
+
+## 1.7.0
+- **Per-app settings.** Each app can have its own behavior: *Whole window*, *Video player only* (browsers: only the player stays lit, and it follows you between windows) or *Don't black out* (calls, presenting), plus its own darkness. Set them from the menu bar (**For ‹app› ▸**), in Settings → Apps (with suggestions: browsers → video player, Zoom/Teams/FaceTime → don't black out), or with `pixelfocus app <bundle-id> <window|video|off|remove> [darkness]`.
+- **Rounded corners.** The black now follows the window's rounded corners instead of leaving the desktop showing in them (Settings → "Match rounded window corners"; radius taken from macOS). Corners on a screen edge, crops and video players stay square.
+- **Energy saved, over time.** Settings and the menu show this hour, today, last 7 days, last 30 days, this year and all time, in mWh, Wh or kWh, plus the share of a full charge of this Mac's battery. A counter next to the menu bar icon shows the all-time total (or today, or watts saved now, or nothing). Savings now count on the charger too, and history goes back about two years. Existing data carries over.
+- **Darkness slider** in the menu, dragged like Control Center's brightness slider; the black dims live while you drag.
+- **Fix**: in follow mode, Chrome could light only a thin strip at the top of the screen. Chrome keeps its full-screen toolbar as a separate 1728×158 window, reported as on screen even from another desktop. Long thin windows are no longer treated as windows.
+- **Fix**: pinning or video mode no longer drops to "follow" when a window enters or leaves full screen (Chrome replaces the window when it does); PixelFocus re-targets the app's new window and re-finds the player.
+
+## 1.6.1
+- **Fix (important)**: during Deep Focus the black covered the menu bar (with "Keep Menu Bar" off, the default), so **End Deep Focus Early…** couldn't be reached. With "Until I end it", only a restart got you out, and a force quit didn't help because the crash-restart agent resumes the session. The menu bar now always stays visible during Deep Focus, and pressing ⌃⌥⌘D mid-session opens the "End early?" confirmation.
+- **Fix**: ending video mode switched off Chrome's accessibility mode, which could break a screen reader, password manager or other assistive tool that relied on it. Chrome doesn't report whether it was already on, so PixelFocus now leaves it on.
+- **Fix**: `pixelfocus uninstall` during Deep Focus removed the login item before the "End Deep Focus?" confirmation. Choosing "Keep Focusing" then left PixelFocus no longer opening at login. It now confirms first.
+
 ## 1.6.0
 - **Restarts itself after a crash.** "Open at Login" is now a per-user launch agent (`~/Library/LaunchAgents/com.pixelfocus.app.login.plist`, `KeepAlive` on crash only). A crash (verified with `kill -SEGV`) is back within 1–7 s, which matters most mid-Deep Focus; a normal quit is respected. Opening the app from Finder hands it over to the agent, so it's protected however it was started, and if launchd can't start it the app simply keeps running. Existing login items migrate automatically on first launch. New CLI command: `pixelfocus login on|off`.
   - Why not `SMAppService.agent`: it pins the job to the code signature it was registered with, and ad-hoc builds change signature every build, so after an update launchd refused to start it (`EX_CONFIG`). Found while testing an update; never released.

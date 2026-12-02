@@ -1,7 +1,29 @@
 import CoreGraphics
 
+/// One part of a multi-area selection.
+public enum FocusTarget: Equatable, Codable {
+    /// A whole window (tracked as it moves).
+    case window(UInt32)
+    /// A rectangle: relative to `anchor`'s top-left when anchored, otherwise fixed and global.
+    case crop(anchor: UInt32?, rect: CGRect)
+
+    var windowID: UInt32? {
+        switch self {
+        case .window(let id): return id
+        case .crop(let anchor, _): return anchor
+        }
+    }
+}
+
+/// One lit area. `isWindow` areas get rounded corners to match the window.
+public struct Hole: Equatable {
+    public var rect: CGRect
+    public var isWindow: Bool
+    public init(rect: CGRect, isWindow: Bool) { self.rect = rect; self.isWindow = isWindow }
+}
+
 /// What stays visible while focus mode is on.
-public enum FocusMode: Equatable {
+public enum FocusMode: Equatable, Codable {
     /// The frontmost app's main window; the visible area follows as focus changes.
     case follow
     /// One specific window, regardless of focus.
@@ -13,11 +35,77 @@ public enum FocusMode: Equatable {
     /// and is refreshed by the app as the page scrolls or resizes; nil means "whole window"
     /// (player not found yet, or scrolled out of view).
     case video(window: UInt32, rect: CGRect?)
+    /// Several windows and/or areas at once (e.g. a video next to a terminal), possibly on
+    /// different displays. Each part is tracked independently.
+    case multi([FocusTarget])
 
     /// A fixed crop never moves, so it needs no polling.
     public var needsTracking: Bool {
-        if case .crop(nil, _) = self { return false }
-        return true
+        switch self {
+        case .crop(nil, _): return false
+        case .multi(let targets): return targets.contains { $0.windowID != nil }
+        default: return true
+        }
+    }
+
+    /// Whether the visible area is a whole window (so its rounded corners should be matched).
+    public var holeIsWindow: Bool {
+        switch self {
+        case .follow, .pin: return true
+        case .video(_, let rect): return rect == nil
+        case .crop, .multi: return false
+        }
+    }
+
+    /// The parts this mode lights, as a multi selection would hold them (empty for `follow`).
+    public var targets: [FocusTarget] {
+        switch self {
+        case .follow: return []
+        case .pin(let id): return [.window(id)]
+        case .crop(let anchor, let rect): return [.crop(anchor: anchor, rect: rect)]
+        case .video(let id, let rect): return [rect.map { .crop(anchor: id, rect: $0) } ?? .window(id)]
+        case .multi(let t): return t
+        }
+    }
+
+    /// The smallest mode that lights exactly `targets`: none → follow, one window → pin,
+    /// one area → crop, several → multi.
+    public static func lighting(_ targets: [FocusTarget]) -> FocusMode {
+        switch targets.count {
+        case 0: return .follow
+        case 1:
+            switch targets[0] {
+            case .window(let id): return .pin(id)
+            case .crop(let anchor, let rect): return .crop(anchor: anchor, rect: rect)
+            }
+        default: return .multi(targets)
+        }
+    }
+
+    /// Drops fixed crops that no longer touch any display (the display they were on was
+    /// unplugged), which would otherwise leave every screen black. Anchored parts move with their
+    /// window and are left alone. Returns nil when nothing changes.
+    public func droppingOffscreenCrops(screens: [CGRect]) -> FocusMode? {
+        func visible(_ r: CGRect) -> Bool {
+            screens.contains { let i = $0.intersection(r); return !i.isNull && i.width >= 1 && i.height >= 1 }
+        }
+        guard !screens.isEmpty else { return nil }   // mid-reconfiguration: no displays listed yet
+        let t = targets
+        let kept = t.filter { if case .crop(nil, let r) = $0 { return visible(r) } else { return true } }
+        guard kept.count != t.count else { return nil }
+        return .lighting(kept)
+    }
+
+    /// Adds window `id` to what's lit, or takes it out when it's already a whole-window part.
+    /// Returns the new mode and whether the window was added (false = removed).
+    public func togglingWindow(_ id: UInt32) -> (mode: FocusMode, added: Bool) {
+        var t = targets
+        if let i = t.firstIndex(of: .window(id)) {
+            t.remove(at: i)
+            return (.lighting(t), false)
+        }
+        t.append(.window(id))
+        return (.lighting(t), true)
     }
 
     public var name: String {
@@ -26,6 +114,7 @@ public enum FocusMode: Equatable {
         case .pin: return "pin"
         case .crop: return "crop"
         case .video: return "video"
+        case .multi(let t): return "multi \(t.count)"
         }
     }
 }
@@ -33,15 +122,25 @@ public enum FocusMode: Equatable {
 public enum ResolutionEvent: Equatable {
     /// The pinned or cropped window was closed; the mode fell back to `.follow`.
     case targetClosed
+    /// A fixed area's display was disconnected, so the area was dropped.
+    case areaOffscreen
 }
 
 public struct Resolution: Equatable {
-    public var hole: CGRect?
+    /// Everything that stays lit (one area, except in multi mode; empty = all black).
+    public var holes: [Hole]
     public var mode: FocusMode
     public var event: ResolutionEvent?
 
+    /// The single lit area of the one-area modes.
+    public var hole: CGRect? { holes.first?.rect }
+
     public init(hole: CGRect?, mode: FocusMode, event: ResolutionEvent? = nil) {
-        self.hole = hole; self.mode = mode; self.event = event
+        self.init(holes: hole.map { [Hole(rect: $0, isWindow: mode.holeIsWindow)] } ?? [], mode: mode, event: event)
+    }
+
+    public init(holes: [Hole], mode: FocusMode, event: ResolutionEvent? = nil) {
+        self.holes = holes; self.mode = mode; self.event = event
     }
 }
 
@@ -97,6 +196,35 @@ public struct HoleResolver {
             return track(id) { w in
                 rel.map { Geometry.absolute($0, in: w.frame) } ?? padded(WindowSelector.attachedFrame(of: w, in: windows))
             }
+        case .multi(let targets):
+            // Each part: on screen → lit; hidden (minimized, other desktop) → skipped for now;
+            // closed → dropped from the selection. Nothing left at all → back to follow.
+            var holes: [Hole] = []
+            var kept: [FocusTarget] = []
+            for t in targets {
+                switch t {
+                case .crop(nil, let rect):
+                    holes.append(Hole(rect: rect, isWindow: false)); kept.append(t)
+                case .window(let id):
+                    if let w = windows.first(where: { $0.id == id }) {
+                        holes.append(Hole(rect: padded(WindowSelector.attachedFrame(of: w, in: windows)), isWindow: true))
+                        kept.append(t)
+                    } else if source.windowExists(id) { kept.append(t) }
+                case .crop(let anchor?, let rel):
+                    if let w = windows.first(where: { $0.id == anchor }) {
+                        holes.append(Hole(rect: Geometry.absolute(rel, in: w.frame), isWindow: false))
+                        kept.append(t)
+                    } else if source.windowExists(anchor) { kept.append(t) }
+                }
+            }
+            if kept.isEmpty {
+                return Resolution(hole: focusedHole(), mode: .follow, event: .targetClosed)
+            }
+            let next: FocusMode = kept.count == targets.count ? mode : .multi(kept)
+            if holes.isEmpty {   // every part temporarily hidden: follow focus meanwhile
+                return Resolution(holes: focusedHole().map { [Hole(rect: $0, isWindow: true)] } ?? [], mode: next)
+            }
+            return Resolution(holes: holes, mode: next)
         case .crop(nil, let rect):
             return Resolution(hole: rect, mode: mode)   // unreachable; handled above
         }

@@ -24,6 +24,7 @@ From a clone: `./install.sh`. To remove everything: `./uninstall.sh`.
 | **Focus** | ⌃⌥⌘B | Turn on or off. Only the frontmost window stays lit, and the lit area follows as you switch windows. |
 | **Pin** | ⌃⌥⌘P | Keep the current window lit even when you click elsewhere. |
 | **Crop** | ⌃⌥⌘C | Drag a rectangle to keep only that area lit (e.g. just the video in a browser tab). Click a window instead to keep all of it. The crop moves with its window. |
+| **Add window** | ⌃⌥⌘A | Keep several windows lit at once: press it in each window you want visible, and again in a lit window to remove it. Or hold ⇧ in Crop to pick several windows and areas (even on different displays), then press Return. |
 | **Video** | ⌃⌥⌘V | Light *only the video player* (not the whole browser window). The lit area follows the player as you scroll. Needs Accessibility access; without it, the whole window stays lit. |
 | **Deep Focus** | ⌃⌥⌘D | Restricted session for reading or studying: only the apps you choose can be used, Wi-Fi goes off, for 25 / 50 / 90 min or until you end it. |
 | **Quit** | ⌃⌥⌘Q | Quit instantly. |
@@ -42,14 +43,29 @@ For reading a book or deep work on one thing. Press ⌃⌥⌘D, tick the apps yo
 
 - Every other app is hidden as soon as it opens or is switched to, and you're put back in your allowed app. Nothing is quit; hidden apps come back afterwards.
 - Wi-Fi stays off for the whole session (turning it on from Control Center is undone) and comes back on at the end.
-- The blackout can't be turned off mid-session. To stop early, use **End Deep Focus Early…** in the menu-bar icon and confirm.
+- The blackout can't be turned off mid-session. To stop early, press ⌃⌥⌘D again or use **End Deep Focus Early…** in the menu-bar icon (the menu bar stays visible during a session), then confirm.
 - It can't lock you out: password prompts and Force Quit (⌥⌘⎋) always work, and a crashed or restarted session resumes or cleans up after itself.
 
 From the terminal or Shortcuts: `pixelfocus deep-focus 50` (locks to the front app), `pixelfocus deep-focus end`, `pixelfocus://deep-focus?value=25`.
 
+### Per-app settings
+
+Open the menu while an app is in front and choose **For ‹app› ▸**:
+
+- **Whole window**: the default.
+- **Video player only**: for browsers. Only the player stays lit (needs Accessibility access); without a player, the whole window.
+- **Don't black out**: for calls, presenting or screen sharing.
+- **Darkness**: per app, e.g. 80% for Terminal.
+
+Manage them all in Settings → Apps, or script them: `pixelfocus app com.apple.Terminal window 80`.
+
 ### Power savings meter
 
-The menu shows live battery draw, **measured** savings ("Saving ≈ 4.1 W · +38 min battery") and Wh saved today. To measure, unplug, play a video, and choose **Measure Power Savings…**. It switches the black on and off for about 32 s and compares battery draw under the same workload.
+Unplug, play a video, and choose **Measure Power Savings…** once. It switches the black on and off for about 32 s and compares battery draw under the same workload. From then on:
+
+- the menu bar shows the energy saved next to the icon (all time by default; or today, or watts saved now),
+- the menu and Settings show **this hour, today, last 7 days, last 30 days, this year and all time** (mWh / Wh / kWh), plus how much of a full battery charge that is,
+- while on battery: live draw, watts saved and extra battery minutes.
 
 ### Settings
 
@@ -71,7 +87,8 @@ The menu shows live battery draw, **measured** savings ("Saving ≈ 4.1 W · +38
 
 ```bash
 pixelfocus on | off | toggle
-pixelfocus pin | follow | crop | video
+pixelfocus pin | follow | crop | video | add
+pixelfocus app <bundle-id> <window|video|off|remove> [darkness]
 pixelfocus deep-focus [minutes|end]
 pixelfocus darkness 80
 pixelfocus auto-video off | battery | always
@@ -104,7 +121,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
 Everything runs in user space. It never touches firmware, and quitting puts everything back (including Wi-Fi after Deep Focus).
 
-**Light and reliable.** With focus mode off it uses no CPU at all. With it on, it uses about 0.5% CPU and almost no idle wakeups. With Open at Login on, it runs as a launch agent that macOS restarts if it ever crashes.
+**Light and reliable.** With focus mode off it uses no CPU at all. With it on, it uses about 0.5% CPU and almost no idle wakeups. With Open at Login on, it runs as a launch agent that macOS restarts if it ever crashes, with your blackout (same windows and areas) put back.
 
 ## Develop
 

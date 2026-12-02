@@ -85,21 +85,68 @@ final class SavingsTests: XCTestCase {
         XCTAssertEqual(m.estimatedSavings(coverage: 2), 8, "coverage clamped to 1")
     }
 
+    var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
+
     func testDailyAccumulationAndCodable() throws {
         var m = SavingsModel()
-        m.addSaved(watts: 4, seconds: 1800, day: "2026-11-30")
-        m.addSaved(watts: 4, seconds: 1800, day: "2026-11-30")
-        m.addSaved(watts: -1, seconds: 100, day: "2026-11-30")
+        let t = date("2026-11-30T14:10:00Z")
+        m.addSaved(watts: 4, seconds: 1800, at: t, calendar: utc)
+        m.addSaved(watts: 4, seconds: 1800, at: t, calendar: utc)
+        m.addSaved(watts: -1, seconds: 100, at: t, calendar: utc)
         XCTAssertEqual(m.savedWh(day: "2026-11-30"), 4, accuracy: 1e-9)
+        XCTAssertEqual(m.savedThisHour(now: t, calendar: utc), 4, accuracy: 1e-9)
+        XCTAssertEqual(m.totalSavedWh, 4, accuracy: 1e-9)
         let back = try JSONDecoder().decode(SavingsModel.self, from: JSONEncoder().encode(m))
         XCTAssertEqual(back, m)
     }
 
-    func testHistoryIsBounded() {
+    func testTimeWindows() {
         var m = SavingsModel()
-        for d in 1...80 { m.addSaved(watts: 1, seconds: 3600, day: String(format: "2026-%03d", d)) }
-        XCTAssertLessThanOrEqual(m.savedWhByDay.count, 62)
-        XCTAssertNil(m.savedWhByDay["2026-001"], "oldest days dropped first")
+        m.addSaved(watts: 1, seconds: 3600, at: date("2025-12-31T23:30:00Z"), calendar: utc)  // last year
+        m.addSaved(watts: 2, seconds: 3600, at: date("2026-11-20T10:00:00Z"), calendar: utc)  // 10 days ago
+        m.addSaved(watts: 3, seconds: 3600, at: date("2026-11-28T10:00:00Z"), calendar: utc)  // 2 days ago
+        m.addSaved(watts: 4, seconds: 3600, at: date("2026-11-30T09:00:00Z"), calendar: utc)  // today, earlier hour
+        m.addSaved(watts: 5, seconds: 3600, at: date("2026-11-30T14:05:00Z"), calendar: utc)  // this hour
+        let now = date("2026-11-30T14:50:00Z")
+        XCTAssertEqual(m.savedThisHour(now: now, calendar: utc), 5, accuracy: 1e-9)
+        XCTAssertEqual(m.savedWh(lastDays: 1, now: now, calendar: utc), 9, accuracy: 1e-9)
+        XCTAssertEqual(m.savedWh(lastDays: 7, now: now, calendar: utc), 12, accuracy: 1e-9)
+        XCTAssertEqual(m.savedWh(lastDays: 30, now: now, calendar: utc), 14, accuracy: 1e-9)
+        XCTAssertEqual(m.savedThisYear(now: now, calendar: utc), 14, accuracy: 1e-9)
+        XCTAssertEqual(m.totalSavedWh, 15, accuracy: 1e-9)
+    }
+
+    func testHistoryIsBoundedButLifetimeIsNot() {
+        var m = SavingsModel()
+        let start = date("2024-01-01T12:00:00Z")
+        for d in 0..<(SavingsModel.keepDays + 20) {
+            m.addSaved(watts: 1, seconds: 3600, at: start.addingTimeInterval(Double(d) * 86400), calendar: utc)
+        }
+        XCTAssertEqual(m.savedWhByDay.count, SavingsModel.keepDays)
+        XCTAssertNil(m.savedWhByDay["2024-01-01"], "oldest days dropped first")
+        XCTAssertLessThanOrEqual(m.savedWhByHour.count, SavingsModel.keepHours)
+        XCTAssertEqual(m.totalSavedWh, Double(SavingsModel.keepDays + 20), accuracy: 1e-6)
+    }
+
+    func testDecodesOldFormat() throws {
+        // v1.3–1.6 stored only per-day totals.
+        let old = #"{"calibrations":1,"wattsPerFullCoverage":5,"savedWhByDay":{"2026-11-29":2.5,"2026-11-30":1}}"#
+        let m = try JSONDecoder().decode(SavingsModel.self, from: Data(old.utf8))
+        XCTAssertEqual(m.totalSavedWh, 3.5, accuracy: 1e-9)
+        XCTAssertEqual(m.wattsPerFullCoverage, 5)
+        XCTAssertTrue(m.savedWhByHour.isEmpty)
+    }
+
+    func testEnergyFormat() {
+        XCTAssertEqual(EnergyFormat.format(0.35), "350 mWh")
+        XCTAssertEqual(EnergyFormat.format(4.24), "4.2 Wh")
+        XCTAssertEqual(EnergyFormat.format(38.4), "38 Wh")
+        XCTAssertEqual(EnergyFormat.format(1250), "1.25 kWh")
+        XCTAssertEqual(EnergyFormat.format(-1), "0 mWh")
+        XCTAssertEqual(EnergyFormat.charges(7, fullChargeWh: 70), "≈ 10% of a full charge")
+        XCTAssertEqual(EnergyFormat.charges(140, fullChargeWh: 70), "≈ 2.0 full charges")
+        XCTAssertNil(EnergyFormat.charges(7, fullChargeWh: nil))
     }
 
     func testExtraMinutes() {

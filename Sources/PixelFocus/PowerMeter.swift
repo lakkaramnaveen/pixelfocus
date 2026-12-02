@@ -39,7 +39,8 @@ final class PowerMeter: ObservableObject {
         defer { IOObjectRelease(service) }
         // Fetch only the keys we need; the full property dictionary includes large blobs.
         var props: [String: Any] = [:]
-        for key in ["Voltage", "InstantAmperage", "Amperage", "ExternalConnected", "AppleRawCurrentCapacity"] {
+        for key in ["Voltage", "InstantAmperage", "Amperage", "ExternalConnected", "AppleRawCurrentCapacity",
+                    "AppleRawMaxCapacity"] {
             if let v = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?
                 .takeRetainedValue() {
                 props[key] = v
@@ -75,16 +76,31 @@ final class PowerMeter: ObservableObject {
         }
     }
 
+    /// Books savings since the last tick. Counted on battery *and* on the charger: blacking out
+    /// cuts display power either way (measuring the figure needs battery power, using it doesn't).
     private func tick() {
         let now = Date()
         defer { lastTick = now }
-        guard let last = lastTick, let saved = currentSavingsWatts,
-              let r = Self.read(), r.onBattery else { return }
+        guard let last = lastTick, let saved = currentSavingsWatts else { return }
         // Cap the interval so a sleep/wake gap isn't counted as savings.
         let dt = min(now.timeIntervalSince(last), 60)
-        model.addSaved(watts: saved, seconds: dt, day: SavingsModel.dayKey(now))
+        model.addSaved(watts: saved, seconds: dt, at: now)
         save()
     }
+
+    /// Totals for the windows shown in the menu and Settings.
+    struct Totals {
+        var thisHour, today, week, month, year, allTime: Double
+    }
+
+    var totals: Totals {
+        let now = Date()
+        return Totals(thisHour: model.savedThisHour(now: now), today: model.savedWh(lastDays: 1, now: now),
+                      week: model.savedWh(lastDays: 7, now: now), month: model.savedWh(lastDays: 30, now: now),
+                      year: model.savedThisYear(now: now), allTime: model.totalSavedWh)
+    }
+
+    var isCalibrated: Bool { model.wattsPerFullCoverage != nil }
 
     func resetStats() {
         model.reset()
