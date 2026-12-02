@@ -108,7 +108,7 @@ enum LoginItem {
 
     /// Only the installed app hands over: the agent launches the installed copy, so a
     /// development build (e.g. `make run` from build/) must keep running as itself.
-    private static var isInstalledCopy: Bool {
+    static var isInstalledCopy: Bool {
         guard let app = enclosingAppURL?.standardizedFileURL else { return false }
         let parent = app.deletingLastPathComponent().path
         let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path

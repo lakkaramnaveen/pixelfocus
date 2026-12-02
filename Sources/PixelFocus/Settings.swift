@@ -69,6 +69,12 @@ final class Settings: ObservableObject {
     /// Last-used Deep Focus duration in minutes (0 = until ended) and Wi-Fi choice.
     @Published var deepFocusMinutes: Int  { didSet { d.set(deepFocusMinutes, forKey: "deepFocusMinutes") } }
     @Published var deepFocusWiFiOff: Bool { didSet { d.set(deepFocusWiFiOff, forKey: "deepFocusWiFiOff") } }
+    /// Look for a new release about once a day (an anonymous request to GitHub).
+    @Published var autoCheckUpdates: Bool { didSet { d.set(autoCheckUpdates, forKey: "autoCheckUpdates") } }
+    var lastUpdateCheck: Date? {
+        get { d.object(forKey: "lastUpdateCheck") as? Date }
+        set { d.set(newValue, forKey: "lastUpdateCheck") }
+    }
     @Published var hotKeys: [HotKeyAction: HotKey] {
         didSet {
             let raw = Dictionary(uniqueKeysWithValues: hotKeys.map { ($0.key.rawValue, $0.value) })
@@ -81,7 +87,7 @@ final class Settings: ObservableObject {
             "opacity": 1.0, "padding": 0.0, "blockClicks": true, "doubleClickExit": true,
             "showHints": true, "enableOnLaunch": false, "hasOnboarded": false,
             "keepMenuBar": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
-            "videoOnly": true, "roundCorners": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": true,
+            "videoOnly": true, "roundCorners": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": true, "autoCheckUpdates": true,
         ])
         opacity = d.double(forKey: "opacity")
         padding = d.double(forKey: "padding")
@@ -99,6 +105,7 @@ final class Settings: ObservableObject {
         appRules = d.data(forKey: "appRules").flatMap { try? JSONDecoder().decode([AppRule].self, from: $0) } ?? []
         deepFocusMinutes = d.integer(forKey: "deepFocusMinutes")
         deepFocusWiFiOff = d.bool(forKey: "deepFocusWiFiOff")
+        autoCheckUpdates = d.bool(forKey: "autoCheckUpdates")
 
         var keys = Dictionary(uniqueKeysWithValues: HotKeyAction.allCases.map { ($0, $0.defaultKey) })
         if let data = d.data(forKey: "hotKeys"),
@@ -117,7 +124,7 @@ final class Settings: ObservableObject {
     func resetAll() {
         opacity = 1; padding = 0; blockClicks = true; doubleClickExit = true
         showHints = true; enableOnLaunch = false; keepMenuBar = false; autoOnBattery = false
-        autoVideo = .onBattery; videoOnly = true; roundCorners = true
+        autoVideo = .onBattery; videoOnly = true; roundCorners = true; autoCheckUpdates = true
         resetHotKeys()
     }
 }
