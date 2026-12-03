@@ -77,4 +77,16 @@ final class UpdateTests: XCTestCase {
         XCTAssertFalse(R.shouldRemind(trusted: false, grantedVersion: "1.9.0", current: "1.9.0", remindedVersion: nil))   // turned off on purpose
         XCTAssertFalse(R.shouldRemind(trusted: false, grantedVersion: "1.8.1", current: "1.9.0", remindedVersion: "1.9.0")) // once per version
     }
+
+    func testUpdateTrustPinsOnlyDeveloperID() {
+        XCTAssertEqual(UpdateTrust.requirement(teamID: "ABCDE12345", isDeveloperID: true),
+                       "identifier \"com.pixelfocus.app\" and anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"")
+        XCTAssertNil(UpdateTrust.requirement(teamID: "ABCDE12345", isDeveloperID: false))   // Apple Development / local
+        XCTAssertNil(UpdateTrust.requirement(teamID: nil, isDeveloperID: true))             // ad-hoc
+        XCTAssertNil(UpdateTrust.requirement(teamID: "abc\" or 1", isDeveloperID: true))      // never interpolate junk
+        XCTAssertNil(UpdateTrust.requirement(teamID: "ABCDE1234", isDeveloperID: true))
+        XCTAssertTrue(UpdateTrust.isDeveloperID(certificateSummary: "Developer ID Application: Jane Doe (ABCDE12345)"))
+        XCTAssertFalse(UpdateTrust.isDeveloperID(certificateSummary: "Apple Development: jane@example.com (XYZ)"))
+        XCTAssertFalse(UpdateTrust.isDeveloperID(certificateSummary: nil))
+    }
 }

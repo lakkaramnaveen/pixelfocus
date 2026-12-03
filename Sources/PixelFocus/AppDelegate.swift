@@ -406,7 +406,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if deepFocus.isActive { showDeepFocusRemaining() }
             else if let minutes { startDeepFocusWithFrontmostApp(minutes: minutes) }
             else { showDeepFocus() }
-        case .deepFocusEnd: deepFocus.end(message: "Deep Focus ended")
+        case .deepFocusEnd:
+            // Same friction as the menu: a command or link shouldn't make Deep Focus trivial to
+            // escape. Scripts and tests can opt out with `defaults write com.pixelfocus.app
+            // deepFocusConfirmEnd -bool false`.
+            guard deepFocus.isActive else { return }
+            if UserDefaults.standard.object(forKey: "deepFocusConfirmEnd") as? Bool != false,
+               !confirmEndDeepFocus(action: "End Deep Focus") { return }
+            deepFocus.end(message: "Deep Focus ended")
         case .appRule(let id, let behavior, let darkness):
             if let behavior {
                 let name = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)

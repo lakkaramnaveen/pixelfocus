@@ -24,7 +24,7 @@ func printHelp() {
       login <on|off>      open at login (restarts PixelFocus if it ever crashes)
       deep-focus [minutes|end]
                           restricted session: only the front app works, Wi-Fi off
-                          (no minutes = open the Deep Focus window)
+                          (no minutes = open the Deep Focus window; end asks to confirm)
       darkness <50-100>   set blackout strength in percent
       auto-video <off|battery|always>
                           black out automatically while a video plays

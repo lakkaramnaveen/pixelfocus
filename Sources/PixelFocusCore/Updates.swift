@@ -123,3 +123,24 @@ public enum AccessibilityReminder {
         return remindedVersion != current
     }
 }
+
+/// Who may sign an update. Once PixelFocus is signed with a Developer ID, an update must be
+/// signed by the same team: then even a compromised GitHub account or release can't push a
+/// build that runs. Ad-hoc and "Apple Development" (local) builds aren't pinned, so they can
+/// still update from unsigned releases.
+public enum UpdateTrust {
+    public static let bundleID = "com.pixelfocus.app"
+
+    /// The code requirement a downloaded app must satisfy, or nil for no team pinning.
+    public static func requirement(teamID: String?, isDeveloperID: Bool) -> String? {
+        guard isDeveloperID, let team = teamID,
+              team.count == 10, team.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) else { return nil }
+        return "identifier \"\(bundleID)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+    }
+
+    /// A Developer ID Application certificate's subject summary looks like
+    /// "Developer ID Application: Name (TEAMID)".
+    public static func isDeveloperID(certificateSummary: String?) -> Bool {
+        certificateSummary?.hasPrefix("Developer ID Application:") == true
+    }
+}
