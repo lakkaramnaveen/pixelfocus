@@ -1,6 +1,12 @@
 #!/bin/bash
 # Builds build/PixelFocus.app. Set UNIVERSAL=1 for an arm64+x86_64 binary,
 # or SANITIZE=address|thread for a sanitizer-instrumented debug build.
+#
+# Signing (see RELEASING.md):
+#   SIGN_IDENTITY=<name or SHA-1>  sign with that identity
+#   otherwise the keychain's "Developer ID Application" identity, else "Apple Development",
+#   else ad-hoc. A real identity gives the app a stable identity, so macOS keeps its
+#   Accessibility permission across updates. SIGN_IDENTITY=- forces ad-hoc.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION=$(cat VERSION)
@@ -62,5 +68,26 @@ cat > "$APP/Contents/Library/LaunchAgents/com.pixelfocus.app.agent.plist" <<PLIS
   <key>LimitLoadToSessionType</key><string>Aqua</string>
 </dict></plist>
 PLIST
-codesign --force --deep --sign - "$APP"
-echo "Built $APP ($VERSION)"
+pick_identity() {
+  local kind
+  for kind in "Developer ID Application" "Apple Development"; do
+    security find-identity -v -p codesigning 2>/dev/null | awk -v k="$kind" 'index($0, "\"" k) {print $2; exit}' | grep . && return
+  done
+  echo -
+}
+IDENTITY="${SIGN_IDENTITY:-$(pick_identity)}"
+OPTS=(--force --deep)
+# Hardened runtime (required for notarization). Not for sanitizer builds: library validation
+# would refuse the sanitizer's runtime library.
+[[ -z "${SANITIZE:-}" ]] && OPTS+=(--options runtime)
+if [[ "$IDENTITY" == "-" ]]; then
+  KIND="ad-hoc"
+else
+  KIND=$(security find-identity -v -p codesigning 2>/dev/null | grep -F "$IDENTITY" | sed -n 's/.*"\([^:]*\):.*/\1/p' | head -1)
+  KIND="${KIND:-$IDENTITY}"
+  # Developer ID builds get a secure timestamp (notarization requires it).
+  [[ "$KIND" == "Developer ID Application" ]] && OPTS+=(--timestamp)
+fi
+codesign "${OPTS[@]}" --sign "$IDENTITY" "$APP"
+codesign --verify --deep --strict "$APP"
+echo "Built $APP ($VERSION, signed: $KIND)"

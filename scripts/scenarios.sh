@@ -46,9 +46,15 @@ other_running_app() {
 }
 
 echo "PixelFocus scenarios ($APP)"
+sleep 2   # a copy relaunched just before (e.g. by smoke-test.sh's cleanup) may still be starting
 RESTART_APP=$(other_running_app "$APP")
-"$BIN" quit >/dev/null 2>&1 || true
-wait_stopped
+# Quit until no copy has been running for 2 s in a row (an `open` may still be landing).
+for _ in 1 2 3 4 5; do
+  "$BIN" quit >/dev/null 2>&1 || true
+  wait_stopped
+  sleep 2
+  pgrep -x PixelFocus >/dev/null || break
+done
 PREFS_BACKUP=$(mktemp)
 defaults export $D "$PREFS_BACKUP" 2>/dev/null || true
 trap 'pkill -x PixelFocus 2>/dev/null; defaults delete '$D' 2>/dev/null; defaults import '$D' "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
@@ -59,6 +65,7 @@ fresh_prefs() {
   defaults write $D autoOnBattery -bool false
   defaults write $D autoCheckUpdates -bool false
   defaults write $D deepFocusWiFiOff -bool false     # never touch the tester's Wi-Fi
+  defaults write $D deepFocusConfirmEnd -bool false  # no dialog when the test ends Deep Focus
   defaults write $D showHints -bool false
 }
 fresh_prefs

@@ -1,0 +1,29 @@
+name: Compatibility
+
+# Runs the tests, a universal build and the end-to-end smoke test on macOS 26 and on
+# Intel, which the release machine (CI: macos-15, Apple silicon) and a developer Mac don't cover.
+# Separate from CI so a slow or unavailable runner image can never hold up a release.
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compat:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]   # macos-14 runners were retired; macos-15 arm64 runs in CI
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Environment
+        run: sw_vers; uname -m; swift --version
+      - name: Test
+        run: swift test
+      - name: Build universal app
+        run: UNIVERSAL=1 ./build.sh
+      - name: End-to-end smoke test
+        run: scripts/smoke-test.sh

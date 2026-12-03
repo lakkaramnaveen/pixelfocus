@@ -8,7 +8,8 @@ import PixelFocusCore
 /// cookies or caches are kept (ephemeral session).
 ///
 /// Installing: the zip is unpacked *next to* the running app (same volume, so the swap is a
-/// rename), checked (bundle id, version, intact code signature), then swapped in with
+/// rename), checked (bundle id, version, intact code signature and, for Developer ID builds,
+/// the same signing team), then swapped in with
 /// `replaceItemAt`. A tiny shell waits for this process to exit and opens the new copy, which
 /// hands over to the login agent like any launch from Finder. Anything unexpected aborts before
 /// the swap and leaves the installed app untouched.
@@ -158,8 +159,10 @@ final class Updater {
         guard let v = (info["CFBundleShortVersionString"] as? String).flatMap(AppVersion.init), v == version else {
             return fail("the download's version doesn't match the release")
         }
-        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]) == 0 else {
-            return fail("the download's code signature is broken")
+        guard CodeSigning.isValid(app, requirement: nil) else { return fail("the download's code signature is broken") }
+        // Developer ID builds only accept updates signed by the same team (see UpdateTrust).
+        if let pinned = CodeSigning.updateRequirement, !CodeSigning.isValid(app, requirement: pinned) {
+            return fail("the download isn't signed by the PixelFocus developer")
         }
         _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
         return .success(app)

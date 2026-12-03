@@ -12,8 +12,31 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      # Developer ID signing and notarization switch on when these repository secrets exist
+      # (see RELEASING.md); without them builds are ad-hoc signed, as before.
+      DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+      DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+      NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+      NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+      NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
     steps:
       - uses: actions/checkout@v7
+      - name: Import Developer ID certificate
+        if: env.DEVELOPER_ID_P12 != ''
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"; KC_PASS=$(uuidgen)
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          echo "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          ID=$(security find-identity -v -p codesigning "$KC" | awk '/Developer ID Application/{print $2; exit}')
+          [[ -n "$ID" ]] || { echo "No Developer ID Application identity in the certificate"; exit 1; }
+          echo "SIGN_IDENTITY=$ID" >> "$GITHUB_ENV"
       - name: Test
         run: swift test
       - name: Test under Address Sanitizer
@@ -24,6 +47,13 @@ jobs:
         run: UNIVERSAL=1 ./build.sh
       - name: End-to-end smoke test
         run: scripts/smoke-test.sh
+      - name: Notarize
+        if: startsWith(github.ref, 'refs/tags/v') && env.DEVELOPER_ID_P12 != '' && env.NOTARY_KEY_P8 != ''
+        run: |
+          export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
+          echo "$NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
+          scripts/notarize.sh
+          rm "$NOTARY_KEY_PATH"
       - name: Package
         run: |
           cd build

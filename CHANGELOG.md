@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.0
+- **Signing, ready for Developer ID.** Builds now use the hardened runtime and are signed with the best identity in the keychain: Developer ID, then Apple Development, then ad-hoc. With a real identity macOS keeps PixelFocus's Accessibility permission across updates. `scripts/notarize.sh` and the CI release job notarize and staple automatically once the Developer ID secrets exist; see the new **RELEASING.md**.
+- **Updates are pinned to the developer.** A Developer ID–signed PixelFocus only installs updates signed by the same team, so even a compromised GitHub release can't push a build that runs. Signatures are checked in-process with the Security framework.
+- **Deep Focus can't be ended silently.** `pixelfocus deep-focus end` and `pixelfocus://deep-focus?value=end` ask for the same confirmation as the menu (scripts can opt out with `defaults write com.pixelfocus.app deepFocusConfirmEnd -bool false`).
+- **Tested on Intel and macOS 26.** A new Compatibility workflow runs the tests, a universal build and the smoke test on an Intel Mac (macOS 15) and on macOS 26 for every push: all pass.
+- Tests: 115 unit tests.
+
 ## 1.9.1
 - **Accessibility after updates.** macOS drops PixelFocus's Accessibility access with every update (it can even still look switched on). If it worked before an update and doesn't now, PixelFocus says so once, and *Fix It* clears the stale entry and asks again, instead of video focus silently lighting the whole window.
 - **Hardening from a full code review** (every file read again, then attacked):

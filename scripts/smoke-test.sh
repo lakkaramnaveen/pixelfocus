@@ -46,6 +46,7 @@ trap 'pkill -x PixelFocus 2>/dev/null; defaults delete com.pixelfocus.app 2>/dev
 defaults write com.pixelfocus.app hasOnboarded -bool true   # skip welcome window
 defaults write com.pixelfocus.app autoVideo -string off      # deterministic: no automation
 defaults write com.pixelfocus.app autoOnBattery -bool false
+defaults write com.pixelfocus.app deepFocusConfirmEnd -bool false   # no dialog when the test ends Deep Focus
 
 check "version"            "$(cat VERSION)" "$("$BIN" --version)"
 check "status when stopped" "not running"   "$("$BIN" status)"
