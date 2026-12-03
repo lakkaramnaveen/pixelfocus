@@ -67,8 +67,8 @@ public struct DeepFocusSession: Codable, Equatable {
 
     /// "1 h 05 min", "23 min", "< 1 min".
     public static func format(_ t: TimeInterval) -> String {
-        let mins = Int((t / 60).rounded(.up))
-        if t <= 0 { return "0 min" }
+        guard t.isFinite, t > 0 else { return "0 min" }
+        let mins = Int((min(t, 1e7) / 60).rounded(.up))   // clamp: Int() traps on huge values
         if t < 60 { return "< 1 min" }
         if mins < 60 { return "\(mins) min" }
         return String(format: "%d h %02d min", mins / 60, mins % 60)
@@ -76,6 +76,17 @@ public struct DeepFocusSession: Codable, Equatable {
 
     /// Durations offered in the UI (nil = until I end it).
     public static let presetMinutes: [Int?] = [25, 50, 90, nil]
+
+    /// A session read back from disk is used only if it's one we could have written: some
+    /// allowed app, and a length within the allowed range. Anything else (a corrupted or
+    /// hand-edited record) is dropped, so it can neither lock the Mac nor crash every launch.
+    public var isPlausible: Bool {
+        guard !allowedBundleIDs.isEmpty, allowedBundleIDs.allSatisfy({ !$0.isEmpty }),
+              startedAt.timeIntervalSinceReferenceDate.isFinite else { return false }
+        guard let end = endsAt else { return true }
+        let length = end.timeIntervalSince(startedAt)
+        return length.isFinite && length > 0 && length <= 720 * 60 + 1
+    }
 
     /// Accepts 1…720 minutes.
     public static func validMinutes(_ m: Int) -> Int? { (1...720).contains(m) ? m : nil }

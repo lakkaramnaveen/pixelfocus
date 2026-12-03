@@ -72,4 +72,13 @@ final class FuzzTests: XCTestCase {
         _ = MaskLayout.rects(screens: [], holes: [], keepMenuBar: true)
         _ = MaskLayout.coverage(of: [.infinite], on: .zero)
     }
+
+    func testSavingsModelDropsInsaneNumbers() throws {
+        let json = #"{"wattsPerFullCoverage":1e308,"calibrations":-4,"savedWhByDay":{"2026-01-01":-5,"2026-01-02":2.5},"lifetimeWh":-1}"#
+        let m = try JSONDecoder().decode(SavingsModel.self, from: Data(json.utf8))
+        XCTAssertNil(m.wattsPerFullCoverage)
+        XCTAssertEqual(m.calibrations, 0)
+        XCTAssertEqual(m.savedWh(day: "2026-01-01"), 0)
+        XCTAssertEqual(m.totalSavedWh, 2.5)
+    }
 }

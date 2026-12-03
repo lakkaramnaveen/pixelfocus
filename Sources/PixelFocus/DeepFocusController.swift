@@ -43,6 +43,12 @@ final class DeepFocusController {
     func restore() {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
               let s = try? JSONDecoder().decode(DeepFocusSession.self, from: data) else { return }
+        guard s.isPlausible else {
+            // Corrupted record: drop it, but still turn Wi-Fi back on if it says we turned it off.
+            if s.shouldRestoreWiFi { WiFi.setPower(true) }
+            UserDefaults.standard.removeObject(forKey: defaultsKey)
+            return
+        }
         session = s
         if s.isExpired(at: Date()) {
             end(message: "Deep Focus ended while PixelFocus wasn't running")
@@ -58,6 +64,7 @@ final class DeepFocusController {
         let s = DeepFocusSession(allowedBundleIDs: allowedBundleIDs, startedAt: Date(), minutes: minutes,
                                  wifiOff: wifiOff && wasOn, wifiWasOn: wasOn)
         session = s
+        wifiEnforcementFailed = false
         persist()   // before touching Wi-Fi, so a crash right after can still restore it
         if s.wifiOff, let err = WiFi.setPower(false) { onMessage?("Couldn't turn off Wi-Fi: \(err)") }
         beginEnforcing()
@@ -110,17 +117,23 @@ final class DeepFocusController {
     }
 
     private var lastMinute: Int?
+    private var wifiEnforcementFailed = false
     private func tick() {
         guard let s = session else { return }
         if s.isExpired(at: Date()) {
             end(message: "Deep Focus complete · nice work")
             return
         }
-        if s.wifiOff, WiFi.isOn == true {
-            WiFi.setPower(false)
-            onMessage?("Wi-Fi stays off during Deep Focus")
+        if s.wifiOff, !wifiEnforcementFailed, WiFi.isOn == true {
+            if let err = WiFi.setPower(false) {
+                // e.g. "require administrator authorization" is on: say so once, don't retry every 5 s.
+                wifiEnforcementFailed = true
+                onMessage?("Couldn't keep Wi-Fi off: \(err)")
+            } else {
+                onMessage?("Wi-Fi stays off during Deep Focus")
+            }
         }
-        let minute = s.remaining(at: Date()).map { Int($0 / 60) }
+        let minute = s.remaining(at: Date()).map { Int(min($0, 1e7) / 60) }
         if minute != lastMinute { lastMinute = minute; onChange?() }
     }
 

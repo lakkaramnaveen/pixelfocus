@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updater.onMessage = { msg in HUD.shared.show(msg, duration: 3) }
         updater.onChange = { [weak self] in self?.menu.refresh() }
         updater.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.checkAccessibilityAfterUpdate() }
 
         if deepFocus.isActive {
             // Resumed session: its blackout matters more than onboarding or launch options.
@@ -144,6 +145,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Updates
 
+    /// Remembers that this version has Accessibility access, or (once per version) explains
+    /// that an update dropped it. See `AccessibilityReminder`.
+    private func checkAccessibilityAfterUpdate() {
+        let d = UserDefaults.standard
+        if VideoLocator.isTrusted {
+            d.set(appVersion, forKey: "accessibilityGrantedVersion")
+            return
+        }
+        // Dev builds (build/, Xcode) are never granted access; only nag installed copies.
+        guard LoginItem.isInstalledCopy else { return }
+        guard AccessibilityReminder.shouldRemind(trusted: false,
+                                                 grantedVersion: d.string(forKey: "accessibilityGrantedVersion"),
+                                                 current: appVersion,
+                                                 remindedVersion: d.string(forKey: "accessibilityRemindedVersion")) else { return }
+        d.set(appVersion, forKey: "accessibilityRemindedVersion")
+        let alert = NSAlert()
+        alert.messageText = "Allow Accessibility again"
+        alert.informativeText = "PixelFocus was updated, and macOS doesn't carry Accessibility access over to the new version (it may still look switched on in System Settings). Without it, video focus lights the whole window instead of just the player.\n\nFix It removes the old entry and asks again."
+        alert.addButton(withTitle: "Fix It")
+        alert.addButton(withTitle: "Later")
+        guard runAlert(alert) == .alertFirstButtonReturn else { return }
+        VideoLocator.resetStaleTrust()
+        VideoLocator.requestTrust()
+        VideoLocator.openAccessibilitySettings()
+    }
+
     /// Set while quitting to restart into a freshly installed update.
     private var restartingForUpdate = false
 
@@ -177,8 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         alert.addButton(withTitle: "Later")
         alert.informativeText = info
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard runAlert(alert) == .alertFirstButtonReturn else { return }
         startInstall(r)
     }
 
@@ -599,14 +625,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Deliberate friction: ending early needs a confirmation in a real dialog.
     private func confirmEndDeepFocus(action: String) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = "End Deep Focus early?"
         a.informativeText = "You have \(deepFocus.remainingText ?? "time") left. Staying with it is usually worth it."
         a.addButton(withTitle: "Keep Focusing")
         a.addButton(withTitle: action)
+        return runAlert(a) == .alertSecondButtonReturn
+    }
+
+    /// Every dialog goes through here: above the blackout (an alert at the normal level would
+    /// open *under* the mask and block the app invisibly), and in front.
+    private func runAlert(_ a: NSAlert) -> NSApplication.ModalResponse {
+        NSApp.activate(ignoringOtherApps: true)
         a.window.level = Levels.hud
-        return a.runModal() == .alertSecondButtonReturn
+        return a.runModal()
     }
 
     private func deepFocusChanged() {
@@ -646,6 +678,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hint("Allow PixelFocus in Accessibility settings to light only the player · whole window for now", duration: 4)
             return
         }
+        UserDefaults.standard.set(appVersion, forKey: "accessibilityGrantedVersion")
         // Enter video mode synchronously (whole window lit) so state is consistent for
         // automation and the menu; the scan then narrows the hole to the player (~0.1 s).
         focus.setMode(.video(window: front.id, rect: nil))
@@ -874,11 +907,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return w
     }
 
+    /// Drops our reference when the window closes, so its SwiftUI view (and the view's timers,
+    /// like the 1 s Accessibility check) are freed instead of firing in the background forever.
+    /// Deferred one turn: never release a window from inside its own close.
+    private func releaseOnClose(_ w: NSWindow, clear: @escaping () -> Void) {
+        final class Box { var token: NSObjectProtocol? }
+        let box = Box()
+        box.token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+            if let t = box.token { NotificationCenter.default.removeObserver(t) }
+            box.token = nil
+            DispatchQueue.main.async(execute: clear)
+        }
+    }
+
     @objc func showSettings() {
         if settingsWindow == nil {
-            settingsWindow = makeWindow("PixelFocus Settings", SettingsView(meter: meter, measure: { [weak self] in
+            let w = makeWindow("PixelFocus Settings", SettingsView(meter: meter, measure: { [weak self] in
                 self?.measurePower()
             }))
+            settingsWindow = w
+            releaseOnClose(w) { [weak self] in self?.settingsWindow = nil }
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -900,6 +948,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.hint("PixelFocus is in your menu bar ↗")
                 }
             })
+            if let w = onboardingWindow { releaseOnClose(w) { [weak self] in self?.onboardingWindow = nil } }
         }
         NSApp.activate(ignoringOtherApps: true)
         onboardingWindow?.makeKeyAndOrderFront(nil)

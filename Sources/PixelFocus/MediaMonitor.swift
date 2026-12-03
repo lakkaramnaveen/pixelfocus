@@ -33,7 +33,7 @@ final class MediaMonitor {
         var raw: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&raw) == kIOReturnSuccess,
               let dict = raw?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return nil }
-        let byPID = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.int32Value, $0.value) })
+        let byPID = Dictionary(dict.map { ($0.key.int32Value, $0.value) }, uniquingKeysWith: +)
         let apps = MediaAssertions.displaySleepPIDs(byPID)
             .compactMap(Self.guiApp(for:))
             .filter { $0.processIdentifier != getpid() }

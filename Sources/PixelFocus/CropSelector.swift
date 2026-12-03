@@ -62,14 +62,28 @@ final class CropSelector {
             p.contentView = v
             panels.append(p)
         }
+        guard !panels.isEmpty else { finish(.cancelled); return }   // no displays (e.g. mid-reconfiguration)
         NSApp.activate(ignoringOtherApps: true)
         panels.forEach { $0.orderFrontRegardless() }
         let target = panels.first { $0.screen == NSScreen.main } ?? panels.first
         target?.makeKey()
         target?.makeFirstResponder(target?.contentView)
+
+        // Cancel rather than leave a stale overlay: displays changed (panels no longer match),
+        // or the user switched to another app (keys like Esc would no longer reach us).
+        let nc = NotificationCenter.default
+        for name in [NSApplication.didChangeScreenParametersNotification, NSApplication.didResignActiveNotification] {
+            observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.finish(.cancelled)
+            })
+        }
     }
 
+    private var observers: [NSObjectProtocol] = []
+
     private func finish(_ r: CropResult) {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers.removeAll()
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
         let c = completion

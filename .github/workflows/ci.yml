@@ -13,7 +13,7 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test
         run: swift test
       - name: Test under Address Sanitizer
@@ -28,13 +28,13 @@ jobs:
         run: |
           cd build
           ditto -c -k --keepParent PixelFocus.app PixelFocus-$(cat ../VERSION).zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: PixelFocus
           path: build/PixelFocus-*.zip
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: build/PixelFocus-*.zip
           generate_release_notes: true

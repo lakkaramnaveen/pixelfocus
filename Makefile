@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup test sanitize build universal run smoke energy install uninstall icon clean
+.PHONY: help setup test sanitize build universal run smoke scenarios energy install uninstall icon clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36mmake %-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -32,6 +32,9 @@ run: build ## Build and run from the terminal (inherits the terminal's Accessibi
 
 smoke: build ## End-to-end test against the real app (briefly blacks out the screen)
 	scripts/smoke-test.sh
+
+scenarios: build ## Every command, mode and failure path against the real app (~5 min, blacks out the screen)
+	scripts/scenarios.sh
 
 energy: build ## Measure CPU and wakeups in each state
 	scripts/energy.sh

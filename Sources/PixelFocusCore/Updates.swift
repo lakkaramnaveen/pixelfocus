@@ -112,3 +112,14 @@ public enum UpdateCheck {
         return lines.count > maxLines ? shown + "\n…" : shown
     }
 }
+
+/// Builds aren't signed with a developer certificate, so macOS ties the Accessibility grant to
+/// one exact build: after an update the old entry still shows as allowed but no longer applies.
+/// We remember the last version that had access and, once per version, explain how to fix it.
+public enum AccessibilityReminder {
+    public static func shouldRemind(trusted: Bool, grantedVersion: String?, current: String,
+                                    remindedVersion: String?) -> Bool {
+        guard !trusted, let granted = grantedVersion, granted != current else { return false }
+        return remindedVersion != current
+    }
+}

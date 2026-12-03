@@ -38,6 +38,19 @@ final class VideoLocator {
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
+    /// Removes this app's Accessibility entry (no admin rights needed for one's own bundle id), so
+    /// the next request shows a fresh prompt instead of a stale, already-"on" switch.
+    static func resetStaleTrust() {
+        guard let id = Bundle.main.bundleIdentifier else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        p.arguments = ["reset", "Accessibility", id]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        p.waitUntilExit()
+    }
+
     static func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
@@ -45,6 +58,14 @@ final class VideoLocator {
     }
 
     private let queue = DispatchQueue(label: "pixelfocus.video-locator", qos: .userInitiated)
+    /// A full scan gives up after this long (a normal one takes ~0.1 s).
+    private let scanDeadline: TimeInterval = 2
+
+    init() {
+        // Every AX call from this process times out after 0.5 s instead of macOS's 6 s default,
+        // so a frozen app can't stall scans (per-element timeouts don't reach child elements).
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
+    }
     /// PIDs we already switched Chromium accessibility on for (so the one-time wait for the tree
     /// to build happens once per browser process).
     private var manualAXPIDs = Set<pid_t>()   // queue-confined
@@ -84,6 +105,7 @@ final class VideoLocator {
         if let hit = quickRefresh(pid: pid, windows: windows, primaryHeight: primaryHeight) { return hit }
         cached = nil
         lastFullScan = Date()
+        let deadline = Date().addingTimeInterval(scanDeadline)
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         if !manualAXPIDs.contains(pid),
@@ -108,8 +130,8 @@ final class VideoLocator {
             var candidates: [VideoCandidate] = []
             var elements: [AXUIElement] = []
             var budget = nodeBudget
-            walk(ax, webDepth: 0, windowCG: Self.toCG(win.frame, primaryHeight: primaryHeight),
-                 primaryHeight: primaryHeight, budget: &budget, into: &candidates, elements: &elements)
+            walk(ax, windowCG: Self.toCG(win.frame, primaryHeight: primaryHeight), primaryHeight: primaryHeight,
+                 budget: &budget, deadline: deadline, into: &candidates, elements: &elements)
             if let best = VideoRegionFinder.bestIndex(candidates, in: win.frame) {
                 cached = (pid, win.id, elements[best.index], candidates[best.index].kind)
                 return Hit(windowID: win.id, rect: best.rect)
@@ -133,34 +155,38 @@ final class VideoLocator {
     private static let attrs = [kAXRoleAttribute, kAXRoleDescriptionAttribute, kAXPositionAttribute,
                                 kAXSizeAttribute, kAXChildrenAttribute, "AXDOMClassList", "AXDOMIdentifier"] as CFArray
 
-    private func walk(_ e: AXUIElement, webDepth: Int, windowCG: CGRect, primaryHeight: CGFloat,
-                      budget: inout Int, into out: inout [VideoCandidate], elements: inout [AXUIElement]) {
-        guard budget > 0 else { return }
-        budget -= 1
+    /// Depth-first, pre-order walk with an explicit stack: page trees can nest thousands of levels
+    /// deep, and recursion on a background thread (512 KB stack) could overflow. Stops at the
+    /// node budget or the deadline (a frozen app answers each call only after the timeout).
+    private func walk(_ root: AXUIElement, windowCG: CGRect, primaryHeight: CGFloat, budget: inout Int,
+                      deadline: Date, into out: inout [VideoCandidate], elements: inout [AXUIElement]) {
+        var stack: [(element: AXUIElement, webDepth: Int)] = [(root, 0)]
+        while let (e, webDepth) = stack.popLast(), budget > 0 {
+            budget -= 1
+            if budget % 256 == 0, Date() > deadline { return }
 
-        var raw: CFArray?
-        guard AXUIElementCopyMultipleAttributeValues(e, Self.attrs, [], &raw) == .success,
-              let v = raw as? [AnyObject], v.count == 7 else { return }
-        // Missing attributes come back as AXValue errors, not nil; the casts below filter them.
-        let role = v[0] as? String ?? ""
-        let depth = role == "AXWebArea" ? webDepth + 1 : webDepth
-        var cg: CGRect?
-        if let p = point(v[2]), let s = size(v[3]) { cg = CGRect(origin: p, size: s) }
+            var raw: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(e, Self.attrs, [], &raw) == .success,
+                  let v = raw as? [AnyObject], v.count == 7 else { continue }
+            // Missing attributes come back as AXValue errors, not nil; the casts below filter them.
+            let role = v[0] as? String ?? ""
+            let depth = role == "AXWebArea" ? webDepth + 1 : webDepth
+            var cg: CGRect?
+            if let p = point(v[2]), let s = size(v[3]) { cg = CGRect(origin: p, size: s) }
 
-        if let cg, cg.width > 0, cg.height > 0 {
-            // Off-window subtrees (other tabs' content, scrolled-away parts) can't hold our player.
-            if !cg.intersects(windowCG) { return }
-            if let c = VideoCandidate.classify(
-                frame: Geometry.cgToAppKit(cg, primaryHeight: primaryHeight), role: role,
-                roleDescription: v[1] as? String ?? "", domClasses: v[5] as? [String] ?? [],
-                domIdentifier: v[6] as? String ?? "", webAreaDepth: depth) {
-                out.append(c)
-                elements.append(e)
+            if let cg, cg.width > 0, cg.height > 0 {
+                // Off-window subtrees (other tabs' content, scrolled-away parts) can't hold our player.
+                if !cg.intersects(windowCG) { continue }
+                if let c = VideoCandidate.classify(
+                    frame: Geometry.cgToAppKit(cg, primaryHeight: primaryHeight), role: role,
+                    roleDescription: v[1] as? String ?? "", domClasses: v[5] as? [String] ?? [],
+                    domIdentifier: v[6] as? String ?? "", webAreaDepth: depth) {
+                    out.append(c)
+                    elements.append(e)
+                }
             }
-        }
-        for child in (v[4] as? [AXUIElement]) ?? [] {
-            walk(child, webDepth: depth, windowCG: windowCG, primaryHeight: primaryHeight,
-                 budget: &budget, into: &out, elements: &elements)
+            // Reversed, so children are visited in document order (same order as recursion).
+            for child in ((v[4] as? [AXUIElement]) ?? []).reversed() { stack.append((child, depth)) }
         }
     }
 

@@ -18,13 +18,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         statusItem.menu = menu
         statusItem.button?.setAccessibilityLabel("PixelFocus")
         refresh()
+        rebuild(menu)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) { rebuild(menu) }
     func menuWillOpen(_ menu: NSMenu) { isOpen = true }
     func menuDidClose(_ menu: NSMenu) { isOpen = false }
 
-    /// Updates the icon (and the menu, in case it's open).
+    /// Updates the icon and counter. The menu itself is built when it opens (`menuNeedsUpdate`),
+    /// so state changes (which come often in video mode) cost no menu rebuild or window query.
     func refresh() {
         guard let app else { return }
         let on = app.focus.isEnabled
@@ -32,7 +34,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                                            accessibilityDescription: on ? "PixelFocus on" : "PixelFocus off")
         statusItem.button?.toolTip = "PixelFocus: \(app.focus.statusDescription)"
         updateCounter()
-        if !isOpen, let menu = statusItem.menu { rebuild(menu) }
     }
 
     /// The energy counter next to the icon. Hidden until savings have been measured, so it never

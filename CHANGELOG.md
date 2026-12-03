@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.1
+- **Accessibility after updates.** macOS drops PixelFocus's Accessibility access with every update (it can even still look switched on). If it worked before an update and doesn't now, PixelFocus says so once, and *Fix It* clears the stale entry and asks again, instead of video focus silently lighting the whole window.
+- **Hardening from a full code review** (every file read again, then attacked):
+  - *Crash:* the power measurement used the wall clock; a time-sync jump during its 32 s could index before the first phase. Now uses a monotonic clock.
+  - *Crash loop:* a corrupted saved Deep Focus session (absurd end time) overflowed on every launch. Restored sessions are now validated and dropped if implausible (Wi-Fi is still turned back on); time formatting can't overflow.
+  - *Crash:* a NaN darkness in the saved settings trapped when Settings opened. All saved numbers (darkness, padding, Deep Focus length, per-app darkness, energy history) are clamped or dropped on load.
+  - *Possible crash / hang:* the video scanner walked the page recursively on a 512 KB background stack (a deeply nested page could overflow it) and waited up to macOS's 6 s per call on a frozen app. It's now iterative, every accessibility call times out after 0.5 s, and a scan gives up after 2 s.
+  - *Invisible dialogs:* "Install and Restart" and the Accessibility reminder opened *under* the blackout while focus was on, blocking the app unseen. Every dialog now opens above it.
+  - *Energy:* the Settings window kept a 1 s timer running forever after being closed once; windows are now released on close. The menu is no longer rebuilt (with a window-list query) on every state change, only when it opens.
+  - Crop picker cancels cleanly if displays change or you switch apps while it's open, and can't get stuck when no display is attached. Deep Focus stops retrying Wi-Fi every 5 s when macOS refuses (admin-only Wi-Fi).
+  - Verified: whole app under Thread and Address Sanitizer with video focus, update check and a flood of hostile and rapid commands: no findings; launched with NaN/huge values in every preference: no crash; no leaks in PixelFocus; idle wakeups 0/s in every state.
+- **Scenario matrix** (`make scenarios`, `scripts/scenarios.sh`): 74 end-to-end checks against the real app: every command and its error cases, all modes and transitions, darkness read back from the window server, per-app rules, URL links, Deep Focus, crash restore and the crash-loop guard, corrupted preferences, hostile and rapid messages. Stored settings outside what the app can set now fall back to their defaults.
+- CI: actions moved to their Node 24 versions (no more deprecation warnings).
+- Tests: 114 unit tests.
+
 ## 1.9.0
 - **Updates from inside the app.** *Check for Updates…* in the menu (or `pixelfocus update`) looks for the newest GitHub release; when there is one the menu shows *Update to x.y.z…*, and *Install and Restart* downloads it, checks it (bundle id, version, intact code signature, GitHub download URL), swaps it in and restarts. The old app stays untouched if anything looks off. Focus comes back as it was. `pixelfocus update install` does it without asking, for scripts.
 - Automatic check about once a day (Settings → General, on by default). It's an anonymous request to GitHub's public API; nothing about you is sent.
