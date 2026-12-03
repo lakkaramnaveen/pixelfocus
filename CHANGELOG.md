@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.0
+- **`pixelfocus doctor`** checks the setup in one go and says how to fix what's wrong: version and architecture, how the app is signed, whether Accessibility is allowed (video player focus), the login agent, shortcuts another app has taken, whether energy savings were measured, and update status. Works (in part) even when the app isn't running.
+- Tests: 119 unit tests; the scenario matrix covers `doctor`.
+
 ## 1.10.0
 - **Signing, ready for Developer ID.** Builds now use the hardened runtime and are signed with the best identity in the keychain: Developer ID, then Apple Development, then ad-hoc. With a real identity macOS keeps PixelFocus's Accessibility permission across updates. `scripts/notarize.sh` and the CI release job notarize and staple automatically once the Developer ID secrets exist; see the new **RELEASING.md**.
 - **Updates are pinned to the developer.** A Developer ID–signed PixelFocus only installs updates signed by the same team, so even a compromised GitHub release can't push a build that runs. Signatures are checked in-process with the Security framework.

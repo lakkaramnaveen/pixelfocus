@@ -121,6 +121,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
 Everything runs in user space. It never touches firmware, and quitting puts everything back (including Wi-Fi after Deep Focus).
 
+**Something off?** `pixelfocus doctor` checks signing, Accessibility, the login agent, shortcuts and updates, and says how to fix what it finds.
+
 **Updates itself.** *Check for Updates…* in the menu (or `pixelfocus update`) installs the latest release in place and restarts; it also checks about once a day (Settings → General).
 
 **Light and reliable.** With focus mode off it uses no CPU at all. With it on, it uses about 0.5% CPU and almost no idle wakeups. With Open at Login on, it runs as a launch agent that macOS restarts if it ever crashes, with your blackout (same windows and areas) put back.

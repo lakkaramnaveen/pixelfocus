@@ -29,6 +29,7 @@ func printHelp() {
       auto-video <off|battery|always>
                           black out automatically while a video plays
       measure             measure how many watts focus mode saves (~32 s, on battery)
+      doctor              check setup: signing, Accessibility, login, shortcuts, updates
       status              print "on (follow|pin|crop|video)", "off" or "not running"
       settings            open Settings
       quit                quit the app
@@ -42,12 +43,13 @@ func printHelp() {
 }
 
 /// Asks the running app for its state and waits briefly for the reply.
-func requestStatus() -> String? {
+/// Sends a query (`status`, `doctor`) to the running app and waits up to 2 s for its answer.
+func request(_ command: Command = .status) -> String? {
     let center = DistributedNotificationCenter.default()
     var reply: String?
     let token = center.addObserver(forName: Notify.reply, object: nil, queue: nil) { reply = $0.object as? String }
     defer { center.removeObserver(token) }
-    center.postNotificationName(Notify.name, object: Command.status.wireValue, userInfo: nil, deliverImmediately: true)
+    center.postNotificationName(Notify.name, object: command.wireValue, userInfo: nil, deliverImmediately: true)
     let deadline = Date().addingTimeInterval(2)
     while reply == nil && Date() < deadline {
         RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
@@ -79,7 +81,10 @@ if let first = args.first {
         let running = isAppRunning()
         switch cmd {
         case .status:
-            print(running ? (requestStatus() ?? "unknown (no reply)") : "not running")
+            print(running ? (request() ?? "unknown (no reply)") : "not running")
+        case .doctor:
+            if running, let report = request(.doctor) { print(report) }
+            else { print(DoctorReport.basic(running: false).lines().joined(separator: "\n")) }
         case .uninstall where !running:
             LoginItem.set(false)                  // never leave a login agent pointing at a deleted app
             print("PixelFocus: login item removed")

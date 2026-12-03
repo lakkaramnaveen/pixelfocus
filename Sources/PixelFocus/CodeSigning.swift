@@ -8,6 +8,7 @@ enum CodeSigning {
     struct Info {
         var teamID: String?
         var isDeveloperID: Bool
+        var isAppleDevelopment = false
     }
 
     /// How the running app is signed (nil fields when ad-hoc).
@@ -22,8 +23,16 @@ enum CodeSigning {
         let team = info[kSecCodeInfoTeamIdentifier as String] as? String
         let leaf = (info[kSecCodeInfoCertificates as String] as? [SecCertificate])?.first
         let summary = leaf.flatMap { SecCertificateCopySubjectSummary($0) as String? }
-        return Info(teamID: team, isDeveloperID: UpdateTrust.isDeveloperID(certificateSummary: summary))
+        return Info(teamID: team, isDeveloperID: UpdateTrust.isDeveloperID(certificateSummary: summary),
+                    isAppleDevelopment: summary?.hasPrefix("Apple Development:") == true)
     }()
+
+    /// For `pixelfocus doctor`.
+    static var reportSigning: DoctorReport.Signing {
+        guard let team = current.teamID else { return .adHoc }
+        if current.isDeveloperID { return .developerID(team: team) }
+        return current.isAppleDevelopment ? .appleDevelopment(team: team) : .adHoc
+    }
 
     /// The requirement updates must meet (nil = only an intact signature is required).
     static var updateRequirement: String? {
