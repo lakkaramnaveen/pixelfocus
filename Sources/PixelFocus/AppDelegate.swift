@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var videoBackoff = RescanBackoff()
     /// Restricted "Deep Focus" sessions (allowed apps only, optional Wi-Fi off, timed).
     let deepFocus = DeepFocusController()
+    private(set) lazy var updater = Updater(settings: settings)
     private var deepFocusWindow: NSWindow?
     /// Focus mode state before the session, restored when it ends (false for a resumed session).
     private var focusWasOnBeforeDeepFocus = false
@@ -105,6 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         deepFocus.onMessage = { msg in HUD.shared.show(msg, duration: 3) }
         deepFocus.restore()
         LoginItem.migrate()
+        updater.onMessage = { msg in HUD.shared.show(msg, duration: 3) }
+        updater.onChange = { [weak self] in self?.menu.refresh() }
+        updater.start()
 
         if deepFocus.isActive {
             // Resumed session: its blackout matters more than onboarding or launch options.
@@ -133,6 +137,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         deepFocus.end()   // restores Wi-Fi; a crash instead is recovered on next launch
         focus.setEnabled(false)
         HotKeyCenter.shared.unregisterAll()
+        // After an update: exit non-zero so the login agent (KeepAlive on unsuccessful exit)
+        // starts the new copy; the kept session record brings the blackout back.
+        if restartingForUpdate && LoginItem.isRunningUnderAgent { exit(75) }
+    }
+
+    // MARK: - Updates
+
+    /// Set while quitting to restart into a freshly installed update.
+    private var restartingForUpdate = false
+
+    @objc func checkForUpdates() {
+        if let r = updater.available { confirmInstall(r); return }
+        updater.check(userInitiated: true) { [weak self] outcome in
+            if case .available(let r)? = outcome { self?.confirmInstall(r) }
+        }
+    }
+
+    /// `pixelfocus update install`: no dialog, for scripts.
+    private func installUpdateNow() {
+        updater.check(userInitiated: true) { [weak self] outcome in
+            guard let self, case .available(let r)? = outcome else { return }
+            self.startInstall(r)
+        }
+    }
+
+    private func confirmInstall(_ r: ReleaseInfo) {
+        let version = r.version?.description ?? r.tag
+        let alert = NSAlert()
+        alert.messageText = "PixelFocus \(version) is available"
+        var info = "You have \(appVersion)."
+        let notes = UpdateCheck.summary(of: r.notes)
+        if !notes.isEmpty { info += "\n\n" + notes }
+        if updater.canInstallInPlace {
+            info += "\n\nPixelFocus restarts after installing. macOS may ask you to allow Accessibility again (for video focus)."
+            alert.addButton(withTitle: "Install and Restart")
+        } else {
+            alert.addButton(withTitle: "Open Download Page")
+        }
+        alert.addButton(withTitle: "Later")
+        alert.informativeText = info
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        startInstall(r)
+    }
+
+    private func startInstall(_ r: ReleaseInfo) {
+        if deepFocus.isActive {
+            hint("Install the update after Deep Focus ends")
+            return
+        }
+        updater.install(r) { [weak self] in
+            guard let self else { return }
+            self.restartingForUpdate = true
+            self.preserveSessionOnExit = true
+            NSApp.terminate(nil)
+        }
     }
 
     private func stateChanged() {
@@ -156,7 +216,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Keeps a record of what's lit so a crash restart can put it back (see `FocusSessionRecord`).
     /// Writes only on real changes: a video's player rect moves while scrolling, so it's stored
     /// as "the whole window" and re-found after a restore.
+    /// Keep the saved session on the way out (restarting into an update), so focus comes back.
+    private var preserveSessionOnExit = false
+
     private func saveSession() {
+        if preserveSessionOnExit { return }
         var mode: FocusMode? = focus.isEnabled ? focus.mode : nil
         if case .video(let id, _)? = mode { mode = .video(window: id, rect: nil) }
         guard savedSessionMode != .some(mode) else { return }
@@ -334,6 +398,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.refresh()
         case .settings: showSettings()
         case .measure: measurePower()
+        case .update(let install):
+            if install { installUpdateNow() } else { checkForUpdates() }
         case .darkness(let d): settings.opacity = d
         case .autoVideo(let m): settings.autoVideo = m
         case .status:

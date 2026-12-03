@@ -130,6 +130,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         settings.keyEquivalent = ","
         menu.addItem(settings)
         menu.addItem(item("Welcome Guide", #selector(AppDelegate.showOnboarding)))
+        switch app.updater.state {
+        case .available(let r):
+            menu.addItem(item("Update to \(r.version?.description ?? r.tag)…", #selector(AppDelegate.checkForUpdates)))
+        case .checking:
+            let i = NSMenuItem(title: "Checking for Updates…", action: nil, keyEquivalent: ""); i.isEnabled = false
+            menu.addItem(i)
+        case .downloading:
+            let i = NSMenuItem(title: "Downloading Update…", action: nil, keyEquivalent: ""); i.isEnabled = false
+            menu.addItem(i)
+        case .idle:
+            menu.addItem(item("Check for Updates…", #selector(AppDelegate.checkForUpdates)))
+        }
         menu.addItem(.separator())
         menu.addItem(item("Quit PixelFocus", #selector(AppDelegate.quit), s.key(.quit)))
     }

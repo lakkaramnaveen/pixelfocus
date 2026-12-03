@@ -13,6 +13,8 @@ public enum Command: Equatable {
     case deepFocus(minutes: Int?)
     /// End the Deep Focus session.
     case deepFocusEnd
+    /// Check for a new version; `install` skips the confirmation and installs it if there is one.
+    case update(install: Bool)
     /// Open at login on/off.
     case login(Bool)
     /// Per-app rule: behavior nil = remove the rule. `pixelfocus app <bundle-id> <window|video|off|remove> [darkness]`
@@ -33,8 +35,9 @@ public enum Command: Equatable {
             self = rule
             return
         }
-        let parts = first.split(separator: ":", maxSplits: 1).map(String.init)
-        let name = parts[0]
+        // Keep empty pieces: "" or ":" must parse to "unknown", never index into an empty array.
+        let parts = first.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard let name = parts.first, !name.isEmpty else { return nil }
         let value = parts.count > 1 ? parts[1] : arguments.dropFirst().first
         self.init(name: name, value: value)
     }
@@ -69,6 +72,12 @@ public enum Command: Equatable {
         case "settings", "preferences": self = .settings
         case "status": self = .status
         case "measure": self = .measure
+        case "update", "check-for-updates":
+            switch value?.lowercased() {
+            case nil, "", "check": self = .update(install: false)
+            case "install", "now": self = .update(install: true)
+            default: return nil
+            }
         case "quit": self = .quit
         case "uninstall": self = .uninstall
         case "darkness":
@@ -133,6 +142,7 @@ public enum Command: Equatable {
         case .deepFocus(let m): return m.map { "deep-focus:\($0)" } ?? "deep-focus:start"
         case .deepFocusEnd: return "deep-focus:end"
         case .login(let on): return "login:\(on ? "on" : "off")"
+        case .update(let install): return install ? "update:install" : "update"
         case .appRule(let id, let b, let d):
             let name: String
             switch b { case .window?: name = "window"; case .videoPlayer?: name = "video"; case .noBlackout?: name = "off"; case nil: name = "remove" }

@@ -109,6 +109,9 @@ fi
 "$BIN" quit >/dev/null; sleep 1
 check "quit"               "not running"    "$("$BIN" status)"
 check "unknown command exits 2" "2" "$("$BIN" bogus >/dev/null 2>&1; echo $?)"
+# Regression (1.9.0): empty or ":"-only commands used to crash the parser.
+check "empty command exits 2"   "2" "$("$BIN" "" >/dev/null 2>&1; echo $?)"
+check "colon command exits 2"   "2" "$("$BIN" ":" >/dev/null 2>&1; echo $?)"
 
 echo "Passed $PASS, failed $FAIL"
 [[ $FAIL -eq 0 ]]

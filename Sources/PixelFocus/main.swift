@@ -17,6 +17,7 @@ func printHelp() {
       follow              follow whichever window is focused (default)
       crop                drag to choose exactly which area stays visible
       video               light only the video player (needs Accessibility access)
+      update [install]    check for a new version; "install" installs it without asking
       add                 add the focused window to the visible areas, or remove it if lit
       app <bundle-id> <window|video|off|remove> [darkness]
                           per-app rule, e.g. app com.apple.Terminal window 80
