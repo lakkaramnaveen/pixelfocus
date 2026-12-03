@@ -89,8 +89,10 @@ final class Settings: ObservableObject {
             "keepMenuBar": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
             "videoOnly": true, "roundCorners": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": true, "autoCheckUpdates": true,
         ])
-        opacity = d.double(forKey: "opacity")
-        padding = d.double(forKey: "padding")
+        // Clamp numbers read back from disk: a hand-edited or corrupted value (NaN, 1e30, -5)
+        // must not reach the mask's alpha, the hole's padding, or an Int() conversion.
+        opacity = Self.clamp(d.double(forKey: "opacity"), 0.5...1.0, fallback: 1.0)
+        padding = Self.clamp(d.double(forKey: "padding"), 0...40, fallback: 0)
         blockClicks = d.bool(forKey: "blockClicks")
         doubleClickExit = d.bool(forKey: "doubleClickExit")
         showHints = d.bool(forKey: "showHints")
@@ -102,8 +104,11 @@ final class Settings: ObservableObject {
         videoOnly = d.bool(forKey: "videoOnly")
         roundCorners = d.bool(forKey: "roundCorners")
         menuBarCounter = MenuBarCounter(rawValue: d.string(forKey: "menuBarCounter") ?? "") ?? .allTime
-        appRules = d.data(forKey: "appRules").flatMap { try? JSONDecoder().decode([AppRule].self, from: $0) } ?? []
-        deepFocusMinutes = d.integer(forKey: "deepFocusMinutes")
+        appRules = (d.data(forKey: "appRules").flatMap { try? JSONDecoder().decode([AppRule].self, from: $0) } ?? [])
+            .filter { !$0.bundleID.isEmpty }
+            .map { r in var r = r; r.darkness = r.darkness.flatMap { $0.isFinite ? Self.clamp($0, 0.5...1.0, fallback: 1) : nil }; return r }
+        let minutes = d.integer(forKey: "deepFocusMinutes")
+        deepFocusMinutes = minutes == 0 ? 0 : (DeepFocusSession.validMinutes(minutes) ?? 50)
         deepFocusWiFiOff = d.bool(forKey: "deepFocusWiFiOff")
         autoCheckUpdates = d.bool(forKey: "autoCheckUpdates")
 
@@ -113,6 +118,10 @@ final class Settings: ObservableObject {
             for (k, v) in raw { if let a = HotKeyAction(rawValue: k) { keys[a] = v } }
         }
         hotKeys = keys
+    }
+
+    static func clamp(_ v: Double, _ range: ClosedRange<Double>, fallback: Double) -> Double {
+        v.isFinite ? min(max(v, range.lowerBound), range.upperBound) : fallback
     }
 
     func key(_ a: HotKeyAction) -> HotKey { hotKeys[a] ?? a.defaultKey }

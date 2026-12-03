@@ -143,7 +143,8 @@ final class PowerMeter: ObservableObject {
         var onSamples: [Double] = [], offSamples: [Double] = []
         var coverages: [Double] = []
         var currentPhase = -1
-        let start = Date()
+        // Monotonic clock: a wall-clock jump (time sync) must not yield a negative phase index.
+        let start = ProcessInfo.processInfo.systemUptime
 
         func finish(_ r: Result<Double, MeasureError>) {
             isMeasuring = false
@@ -153,7 +154,7 @@ final class PowerMeter: ObservableObject {
 
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
-            let elapsed = Date().timeIntervalSince(start)
+            let elapsed = max(0, ProcessInfo.processInfo.systemUptime - start)
             let phase = Int(elapsed / Self.phaseLength)
             if phase >= Self.phases.count {
                 timer.invalidate()

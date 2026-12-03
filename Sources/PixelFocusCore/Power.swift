@@ -73,11 +73,14 @@ public struct SavingsModel: Codable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        wattsPerFullCoverage = try c.decodeIfPresent(Double.self, forKey: .wattsPerFullCoverage)
-        calibrations = try c.decodeIfPresent(Int.self, forKey: .calibrations) ?? 0
-        savedWhByDay = try c.decodeIfPresent([String: Double].self, forKey: .savedWhByDay) ?? [:]
-        savedWhByHour = try c.decodeIfPresent([String: Double].self, forKey: .savedWhByHour) ?? [:]
-        lifetimeWh = try c.decodeIfPresent(Double.self, forKey: .lifetimeWh) ?? savedWhByDay.values.reduce(0, +)
+        // Keep only sane numbers: a corrupted value must not turn every total into NaN.
+        func sane(_ v: Double) -> Bool { v.isFinite && v >= 0 && v < 1e9 }
+        wattsPerFullCoverage = try c.decodeIfPresent(Double.self, forKey: .wattsPerFullCoverage).flatMap { sane($0) && $0 < 1000 ? $0 : nil }
+        calibrations = max(0, try c.decodeIfPresent(Int.self, forKey: .calibrations) ?? 0)
+        savedWhByDay = (try c.decodeIfPresent([String: Double].self, forKey: .savedWhByDay) ?? [:]).filter { sane($0.value) }
+        savedWhByHour = (try c.decodeIfPresent([String: Double].self, forKey: .savedWhByHour) ?? [:]).filter { sane($0.value) }
+        lifetimeWh = try c.decodeIfPresent(Double.self, forKey: .lifetimeWh).flatMap { sane($0) ? $0 : nil }
+            ?? savedWhByDay.values.reduce(0, +)
     }
 
     public static let minSamples = 3

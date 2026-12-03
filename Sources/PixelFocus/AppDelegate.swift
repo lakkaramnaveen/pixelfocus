@@ -165,8 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.informativeText = "PixelFocus was updated, and macOS doesn't carry Accessibility access over to the new version (it may still look switched on in System Settings). Without it, video focus lights the whole window instead of just the player.\n\nFix It removes the old entry and asks again."
         alert.addButton(withTitle: "Fix It")
         alert.addButton(withTitle: "Later")
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard runAlert(alert) == .alertFirstButtonReturn else { return }
         VideoLocator.resetStaleTrust()
         VideoLocator.requestTrust()
         VideoLocator.openAccessibilitySettings()
@@ -205,8 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         alert.addButton(withTitle: "Later")
         alert.informativeText = info
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard runAlert(alert) == .alertFirstButtonReturn else { return }
         startInstall(r)
     }
 
@@ -627,14 +625,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Deliberate friction: ending early needs a confirmation in a real dialog.
     private func confirmEndDeepFocus(action: String) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = "End Deep Focus early?"
         a.informativeText = "You have \(deepFocus.remainingText ?? "time") left. Staying with it is usually worth it."
         a.addButton(withTitle: "Keep Focusing")
         a.addButton(withTitle: action)
+        return runAlert(a) == .alertSecondButtonReturn
+    }
+
+    /// Every dialog goes through here: above the blackout (an alert at the normal level would
+    /// open *under* the mask and block the app invisibly), and in front.
+    private func runAlert(_ a: NSAlert) -> NSApplication.ModalResponse {
+        NSApp.activate(ignoringOtherApps: true)
         a.window.level = Levels.hud
-        return a.runModal() == .alertSecondButtonReturn
+        return a.runModal()
     }
 
     private func deepFocusChanged() {
@@ -903,11 +907,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return w
     }
 
+    /// Drops our reference when the window closes, so its SwiftUI view (and the view's timers,
+    /// like the 1 s Accessibility check) are freed instead of firing in the background forever.
+    /// Deferred one turn: never release a window from inside its own close.
+    private func releaseOnClose(_ w: NSWindow, clear: @escaping () -> Void) {
+        final class Box { var token: NSObjectProtocol? }
+        let box = Box()
+        box.token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+            if let t = box.token { NotificationCenter.default.removeObserver(t) }
+            box.token = nil
+            DispatchQueue.main.async(execute: clear)
+        }
+    }
+
     @objc func showSettings() {
         if settingsWindow == nil {
-            settingsWindow = makeWindow("PixelFocus Settings", SettingsView(meter: meter, measure: { [weak self] in
+            let w = makeWindow("PixelFocus Settings", SettingsView(meter: meter, measure: { [weak self] in
                 self?.measurePower()
             }))
+            settingsWindow = w
+            releaseOnClose(w) { [weak self] in self?.settingsWindow = nil }
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -929,6 +948,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.hint("PixelFocus is in your menu bar ↗")
                 }
             })
+            if let w = onboardingWindow { releaseOnClose(w) { [weak self] in self?.onboardingWindow = nil } }
         }
         NSApp.activate(ignoringOtherApps: true)
         onboardingWindow?.makeKeyAndOrderFront(nil)

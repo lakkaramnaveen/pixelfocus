@@ -69,4 +69,28 @@ final class DeepFocusTests: XCTestCase {
         XCTAssertNil(Command(arguments: ["login"]))
         XCTAssertEqual(Command(arguments: [Command.login(true).wireValue]), .login(true))
     }
+
+    func testImplausibleSessionsAreRejected() {
+        let now = Date()
+        XCTAssertTrue(DeepFocusSession(allowedBundleIDs: ["a.b"], startedAt: now, minutes: 50, wifiOff: false, wifiWasOn: false).isPlausible)
+        XCTAssertTrue(DeepFocusSession(allowedBundleIDs: ["a.b"], startedAt: now, minutes: nil, wifiOff: false, wifiWasOn: false).isPlausible)
+        XCTAssertFalse(DeepFocusSession(allowedBundleIDs: [], startedAt: now, minutes: 50, wifiOff: false, wifiWasOn: false).isPlausible)
+        XCTAssertFalse(DeepFocusSession(allowedBundleIDs: [""], startedAt: now, minutes: 50, wifiOff: false, wifiWasOn: false).isPlausible)
+        var s = DeepFocusSession(allowedBundleIDs: ["a.b"], startedAt: now, minutes: 50, wifiOff: false, wifiWasOn: false)
+        s.endsAt = Date(timeIntervalSinceReferenceDate: 1e300)
+        XCTAssertFalse(s.isPlausible)
+        s.endsAt = now.addingTimeInterval(-60)
+        XCTAssertFalse(s.isPlausible)
+        // A hand-edited record that decodes fine but is absurd.
+        let json = #"{"allowedBundleIDs":["a.b"],"startedAt":0,"endsAt":1e300,"wifiOff":true,"wifiWasOn":true}"#
+        let decoded = try? JSONDecoder().decode(DeepFocusSession.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded?.isPlausible, false)
+    }
+
+    func testFormatNeverTraps() {
+        for t in [-1, 0, 30, 59.9, 60, 3600, 1e9, 1e300, .infinity, .nan] as [Double] {
+            XCTAssertFalse(DeepFocusSession.format(t).isEmpty)
+        }
+        XCTAssertEqual(DeepFocusSession.format(.nan), "0 min")
+    }
 }
