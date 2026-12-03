@@ -68,4 +68,13 @@ final class UpdateTests: XCTestCase {
             XCTAssertEqual(Command(arguments: [c.wireValue]), c)
         }
     }
+
+    func testAccessibilityReminder() {
+        typealias R = AccessibilityReminder
+        XCTAssertTrue(R.shouldRemind(trusted: false, grantedVersion: "1.8.1", current: "1.9.0", remindedVersion: nil))
+        XCTAssertFalse(R.shouldRemind(trusted: true, grantedVersion: "1.8.1", current: "1.9.0", remindedVersion: nil))
+        XCTAssertFalse(R.shouldRemind(trusted: false, grantedVersion: nil, current: "1.9.0", remindedVersion: nil))       // never had it
+        XCTAssertFalse(R.shouldRemind(trusted: false, grantedVersion: "1.9.0", current: "1.9.0", remindedVersion: nil))   // turned off on purpose
+        XCTAssertFalse(R.shouldRemind(trusted: false, grantedVersion: "1.8.1", current: "1.9.0", remindedVersion: "1.9.0")) // once per version
+    }
 }

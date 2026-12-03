@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updater.onMessage = { msg in HUD.shared.show(msg, duration: 3) }
         updater.onChange = { [weak self] in self?.menu.refresh() }
         updater.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.checkAccessibilityAfterUpdate() }
 
         if deepFocus.isActive {
             // Resumed session: its blackout matters more than onboarding or launch options.
@@ -143,6 +144,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Updates
+
+    /// Remembers that this version has Accessibility access, or (once per version) explains
+    /// that an update dropped it. See `AccessibilityReminder`.
+    private func checkAccessibilityAfterUpdate() {
+        let d = UserDefaults.standard
+        if VideoLocator.isTrusted {
+            d.set(appVersion, forKey: "accessibilityGrantedVersion")
+            return
+        }
+        // Dev builds (build/, Xcode) are never granted access; only nag installed copies.
+        guard LoginItem.isInstalledCopy else { return }
+        guard AccessibilityReminder.shouldRemind(trusted: false,
+                                                 grantedVersion: d.string(forKey: "accessibilityGrantedVersion"),
+                                                 current: appVersion,
+                                                 remindedVersion: d.string(forKey: "accessibilityRemindedVersion")) else { return }
+        d.set(appVersion, forKey: "accessibilityRemindedVersion")
+        let alert = NSAlert()
+        alert.messageText = "Allow Accessibility again"
+        alert.informativeText = "PixelFocus was updated, and macOS doesn't carry Accessibility access over to the new version (it may still look switched on in System Settings). Without it, video focus lights the whole window instead of just the player.\n\nFix It removes the old entry and asks again."
+        alert.addButton(withTitle: "Fix It")
+        alert.addButton(withTitle: "Later")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        VideoLocator.resetStaleTrust()
+        VideoLocator.requestTrust()
+        VideoLocator.openAccessibilitySettings()
+    }
 
     /// Set while quitting to restart into a freshly installed update.
     private var restartingForUpdate = false
@@ -646,6 +674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hint("Allow PixelFocus in Accessibility settings to light only the player · whole window for now", duration: 4)
             return
         }
+        UserDefaults.standard.set(appVersion, forKey: "accessibilityGrantedVersion")
         // Enter video mode synchronously (whole window lit) so state is consistent for
         // automation and the menu; the scan then narrows the hole to the player (~0.1 s).
         focus.setMode(.video(window: front.id, rect: nil))

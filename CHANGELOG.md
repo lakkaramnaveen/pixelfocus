@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.1
+- **Accessibility after updates.** macOS drops PixelFocus's Accessibility access with every update (it can even still look switched on). If it worked before an update and doesn't now, PixelFocus says so once, and *Fix It* clears the stale entry and asks again, instead of video focus silently lighting the whole window.
+- CI: actions moved to their Node 24 versions (no more deprecation warnings).
+- Tests: 111 unit tests.
+
 ## 1.9.0
 - **Updates from inside the app.** *Check for Updates…* in the menu (or `pixelfocus update`) looks for the newest GitHub release; when there is one the menu shows *Update to x.y.z…*, and *Install and Restart* downloads it, checks it (bundle id, version, intact code signature, GitHub download URL), swaps it in and restarts. The old app stays untouched if anything looks off. Focus comes back as it was. `pixelfocus update install` does it without asking, for scripts.
 - Automatic check about once a day (Settings → General, on by default). It's an anonymous request to GitHub's public API; nothing about you is sent.
