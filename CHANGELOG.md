@@ -3,7 +3,9 @@
 ## 1.9.0
 - **Updates from inside the app.** *Check for Updates…* in the menu (or `pixelfocus update`) looks for the newest GitHub release; when there is one the menu shows *Update to x.y.z…*, and *Install and Restart* downloads it, checks it (bundle id, version, intact code signature, GitHub download URL), swaps it in and restarts. The old app stays untouched if anything looks off. Focus comes back as it was. `pixelfocus update install` does it without asking, for scripts.
 - Automatic check about once a day (Settings → General, on by default). It's an anonymous request to GitHub's public API; nothing about you is sent.
-- Tests: 106 unit tests.
+- **Fixed a crash:** an empty command or one made only of colons (`pixelfocus ""`, or the same sent as a message to the running app by any process) crashed the parser.
+- **Hardening pass:** fuzz tests now feed 40,000+ random and hostile inputs to every parser and decoder (commands, URLs, versions, release JSON, saved settings) plus NaN/infinite geometry. The app was also run with every saved preference corrupted, flooded with hostile messages and 600 rapid commands, and checked for leaks (none in PixelFocus).
+- Tests: 110 unit tests; smoke test checks the crash inputs.
 
 ## 1.8.1
 - **Add Current Window (⌃⌥⌘A) now also removes.** Pressing it in a window that's already lit takes it back out of the set; the menu item reads "Remove Current Window" then. Removing down to one window pins it, removing the last goes back to following focus.

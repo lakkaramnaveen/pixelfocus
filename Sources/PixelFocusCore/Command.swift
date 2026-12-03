@@ -35,8 +35,9 @@ public enum Command: Equatable {
             self = rule
             return
         }
-        let parts = first.split(separator: ":", maxSplits: 1).map(String.init)
-        let name = parts[0]
+        // Keep empty pieces: "" or ":" must parse to "unknown", never index into an empty array.
+        let parts = first.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard let name = parts.first, !name.isEmpty else { return nil }
         let value = parts.count > 1 ? parts[1] : arguments.dropFirst().first
         self.init(name: name, value: value)
     }

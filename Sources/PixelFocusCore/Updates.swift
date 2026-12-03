@@ -9,9 +9,10 @@ public struct AppVersion: Comparable, CustomStringConvertible {
         var s = Substring(string.trimmingCharacters(in: .whitespaces))
         if s.first == "v" || s.first == "V" { s = s.dropFirst() }
         if let cut = s.firstIndex(where: { $0 == "-" || $0 == "+" }) { s = s[..<cut] }
-        let nums = s.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
-        guard !nums.isEmpty, nums.count <= 4, nums.allSatisfy({ $0 != nil && $0! >= 0 }) else { return nil }
-        parts = nums.map { $0! }
+        let pieces = s.split(separator: ".", omittingEmptySubsequences: false)
+        let nums = pieces.compactMap { Int($0) }.filter { $0 >= 0 }
+        guard !nums.isEmpty, nums.count == pieces.count, nums.count <= 4 else { return nil }
+        parts = nums
         while parts.count < 3 { parts.append(0) }
     }
 
