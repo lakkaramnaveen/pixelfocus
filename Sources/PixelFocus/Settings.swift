@@ -89,7 +89,7 @@ final class Settings: ObservableObject {
             "keepMenuBar": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
             "videoOnly": true, "roundCorners": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": true, "autoCheckUpdates": true,
         ])
-        // Clamp numbers read back from disk: a hand-edited or corrupted value (NaN, 1e30, -5)
+        // Validate numbers read back from disk: a hand-edited or corrupted value (NaN, 0, 1e30, -5)
         // must not reach the mask's alpha, the hole's padding, or an Int() conversion.
         opacity = Self.clamp(d.double(forKey: "opacity"), 0.5...1.0, fallback: 1.0)
         padding = Self.clamp(d.double(forKey: "padding"), 0...40, fallback: 0)
@@ -120,8 +120,10 @@ final class Settings: ObservableObject {
         hotKeys = keys
     }
 
+    /// A stored number outside what the app itself can set (UI, CLI) is corruption, not a choice:
+    /// use the default rather than the nearest edge (opacity 0 would mean an invisible blackout).
     static func clamp(_ v: Double, _ range: ClosedRange<Double>, fallback: Double) -> Double {
-        v.isFinite ? min(max(v, range.lowerBound), range.upperBound) : fallback
+        v.isFinite && range.contains(v) ? v : fallback
     }
 
     func key(_ a: HotKeyAction) -> HotKey { hotKeys[a] ?? a.defaultKey }

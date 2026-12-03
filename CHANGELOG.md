@@ -11,6 +11,7 @@
   - *Energy:* the Settings window kept a 1 s timer running forever after being closed once; windows are now released on close. The menu is no longer rebuilt (with a window-list query) on every state change, only when it opens.
   - Crop picker cancels cleanly if displays change or you switch apps while it's open, and can't get stuck when no display is attached. Deep Focus stops retrying Wi-Fi every 5 s when macOS refuses (admin-only Wi-Fi).
   - Verified: whole app under Thread and Address Sanitizer with video focus, update check and a flood of hostile and rapid commands: no findings; launched with NaN/huge values in every preference: no crash; no leaks in PixelFocus; idle wakeups 0/s in every state.
+- **Scenario matrix** (`make scenarios`, `scripts/scenarios.sh`): 74 end-to-end checks against the real app: every command and its error cases, all modes and transitions, darkness read back from the window server, per-app rules, URL links, Deep Focus, crash restore and the crash-loop guard, corrupted preferences, hostile and rapid messages. Stored settings outside what the app can set now fall back to their defaults.
 - CI: actions moved to their Node 24 versions (no more deprecation warnings).
 - Tests: 114 unit tests.
 

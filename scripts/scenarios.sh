@@ -1,0 +1,207 @@
+#!/bin/bash
+# Scenario matrix against the real app: every command, mode and transition, plus failure paths
+# (crash restore, crash-loop guard, corrupted preferences, hostile messages). Goes further than
+# smoke-test.sh; run both before a release.
+# NOTE: blacks out the screen for a while. Doesn't touch Wi-Fi. Restores preferences and the
+# installed copy afterwards.
+#   Usage: scripts/scenarios.sh [path/to/PixelFocus.app]   (default: build/PixelFocus.app)
+set -uo pipefail
+cd "$(dirname "$0")/.."
+APP="${1:-build/PixelFocus.app}"
+APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
+BIN="$APP/Contents/MacOS/PixelFocus"
+D=com.pixelfocus.app
+PASS=0; FAIL=0
+
+check() {  # check <name> <expected> <actual>
+  if [[ "$3" == "$2" ]]; then echo "  ✓ $1"; PASS=$((PASS+1))
+  else echo "  ✗ $1 — expected '$2', got '$3'"; FAIL=$((FAIL+1)); fi
+}
+section() { echo; echo "$1"; }
+st() { "$BIN" status 2>/dev/null; }
+alive() { pgrep -x PixelFocus >/dev/null && echo yes || echo no; }
+wait_running() { for _ in $(seq 1 40); do [[ "$(st)" != "not running" && "$(st)" != unknown* ]] && return; sleep 0.25; done; }
+wait_stopped() { for _ in $(seq 1 40); do pgrep -x PixelFocus >/dev/null || return; sleep 0.25; done; pkill -x PixelFocus; sleep 0.5; }
+hexjson() { printf '%s' "$1" | xxd -p | tr -d '\n'; }
+
+# Mask panes (layer 26) and their alpha, straight from the window server.
+panes() {
+  swift - <<'SWIFT' 2>/dev/null
+import CoreGraphics
+let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+let p = l.filter { ($0["kCGWindowOwnerName"] as? String) == "PixelFocus" && ($0["kCGWindowLayer"] as? Int) == 26 }
+let a = p.compactMap { $0["kCGWindowAlpha"] as? Double }.max() ?? 0
+print("\(p.count) \(String(format: "%.1f", a))")
+SWIFT
+}
+pane_count() { panes | cut -d' ' -f1; }
+pane_alpha() { panes | cut -d' ' -f2; }
+
+other_running_app() {
+  local p path
+  for p in $(pgrep -x PixelFocus); do
+    path=$(lsof -a -p "$p" -d txt -Fn 2>/dev/null | sed -n 's|^n\(.*\)/Contents/MacOS/PixelFocus$|\1|p' | head -1)
+    [[ -n "$path" && "$path" != "$1" ]] && { echo "$path"; return; }
+  done
+}
+
+echo "PixelFocus scenarios ($APP)"
+RESTART_APP=$(other_running_app "$APP")
+"$BIN" quit >/dev/null 2>&1 || true
+wait_stopped
+PREFS_BACKUP=$(mktemp)
+defaults export $D "$PREFS_BACKUP" 2>/dev/null || true
+trap 'pkill -x PixelFocus 2>/dev/null; defaults delete '$D' 2>/dev/null; defaults import '$D' "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
+fresh_prefs() {
+  defaults delete $D 2>/dev/null
+  defaults write $D hasOnboarded -bool true
+  defaults write $D autoVideo -string off
+  defaults write $D autoOnBattery -bool false
+  defaults write $D autoCheckUpdates -bool false
+  defaults write $D deepFocusWiFiOff -bool false     # never touch the tester's Wi-Fi
+  defaults write $D showHints -bool false
+}
+fresh_prefs
+
+# ---------------------------------------------------------------------------------------------
+section "1. Command line (app not running)"
+check "help exits 0"              "0" "$("$BIN" help >/dev/null; echo $?)"
+check "version"                   "$(cat VERSION)" "$("$BIN" --version)"
+check "status when stopped"       "not running" "$(st)"
+check "off when stopped: no launch" "no" "$("$BIN" off >/dev/null; sleep 0.5; alive)"
+check "quit when stopped: no launch" "no" "$("$BIN" quit >/dev/null; sleep 0.5; alive)"
+for bad in bogus ":" ":::" "darkness 49" "darkness 101" "darkness abc" "darkness" "deep-focus 0" \
+           "deep-focus 721" "deep-focus soon" "auto-video sometimes" "login maybe" "update later" \
+           "app" "app com.x" "app nodots window" "app com.x sideways" "app com.x remove 80" "app com.x window 30"; do
+  # shellcheck disable=SC2086
+  check "rejects '$bad' (exit 2)" "2" "$("$BIN" $bad >/dev/null 2>&1; echo $?)"
+done
+check "rejects empty string arg" "2" "$("$BIN" "" >/dev/null 2>&1; echo $?)"
+
+# ---------------------------------------------------------------------------------------------
+section "2. Launch with a command, modes"
+"$BIN" on >/dev/null; wait_running; sleep 1
+check "on launches the app"       "on (follow)" "$(st)"
+[[ "$(pane_count)" -ge 1 ]] && check "black panes shown" ok ok || check "black panes shown" ">=1" "$(pane_count)"
+"$BIN" pin >/dev/null; sleep 0.7;      check "pin"                  "on (pin)" "$(st)"
+"$BIN" pin >/dev/null; sleep 0.7;      check "pin again stays pinned" "on (pin)" "$(st)"
+"$BIN" follow >/dev/null; sleep 0.7;   check "follow"               "on (follow)" "$(st)"
+"$BIN" add >/dev/null; sleep 0.7;      check "add → pin"            "on (pin)" "$(st)"
+"$BIN" add >/dev/null; sleep 0.7;      check "add again → removed"  "on (follow)" "$(st)"
+"$BIN" toggle >/dev/null; sleep 0.7;   check "toggle off"           "off" "$(st)"
+check "panes hidden when off"     "0" "$(pane_count)"
+"$BIN" add >/dev/null; sleep 0.7;      check "add while off turns on, pinned" "on (pin)" "$(st)"
+"$BIN" off >/dev/null; sleep 0.5;      check "off clears the mode" "off" "$(st)"
+"$BIN" on >/dev/null; sleep 0.7;       check "on after pin starts in follow" "on (follow)" "$(st)"
+for i in 1 2 3 4 5; do "$BIN" toggle >/dev/null; done; sleep 1
+check "5 rapid toggles end on"    "off" "$(st)"
+"$BIN" on >/dev/null; sleep 0.5
+
+# ---------------------------------------------------------------------------------------------
+section "3. Darkness (read back from the panes' real alpha)"
+"$BIN" darkness 70 >/dev/null; sleep 0.7;  check "darkness 70 → alpha 0.7" "0.7" "$(pane_alpha)"
+"$BIN" darkness 0.5 >/dev/null; sleep 0.7; check "darkness 0.5 → alpha 0.5" "0.5" "$(pane_alpha)"
+"$BIN" darkness 100 >/dev/null; sleep 0.7; check "darkness 100 → alpha 1.0" "1.0" "$(pane_alpha)"
+check "darkness persisted"        "1" "$(defaults read $D opacity)"
+
+# ---------------------------------------------------------------------------------------------
+section "4. Per-app rules (for the app in front: $(lsappinfo info -only bundleid "$(lsappinfo front)" | sed -n 's/.*="\(.*\)"/\1/p'))"
+FRONT=$(lsappinfo info -only bundleid "$(lsappinfo front)" | sed -n 's/.*="\(.*\)"/\1/p')
+if [[ -n "$FRONT" && "$FRONT" != "$D" ]]; then
+  "$BIN" app "$FRONT" off >/dev/null; sleep 1
+  check "rule 'off' pauses the blackout" "0" "$(pane_count)"
+  check "…but focus mode stays on"       "on (follow)" "$(st)"
+  "$BIN" app "$FRONT" window 60 >/dev/null; sleep 1
+  check "rule darkness 60 → alpha 0.6"    "0.6" "$(pane_alpha)"
+  "$BIN" app "$FRONT" remove >/dev/null; sleep 1
+  check "rule removed → global darkness"  "1.0" "$(pane_alpha)"
+else
+  echo "  - skipped (no regular app in front)"
+fi
+
+# ---------------------------------------------------------------------------------------------
+section "5. URL scheme (sent to this copy)"
+open -g -a "$APP" "pixelfocus://off"; sleep 1;                    check "pixelfocus://off" "off" "$(st)"
+open -g -a "$APP" "pixelfocus:on"; sleep 1;                       check "pixelfocus:on (opaque form)" "on (follow)" "$(st)"
+open -g -a "$APP" "pixelfocus://darkness?value=80"; sleep 1;      check "darkness link → alpha 0.8" "0.8" "$(pane_alpha)"
+open -g -a "$APP" "pixelfocus://darkness?value=5"; sleep 1;       check "out-of-range link ignored" "0.8" "$(pane_alpha)"
+open -g -a "$APP" "pixelfocus://nonsense"; sleep 1;               check "unknown link: still running" "yes" "$(alive)"
+"$BIN" darkness 100 >/dev/null
+
+# ---------------------------------------------------------------------------------------------
+section "6. Deep Focus (Wi-Fi untouched)"
+"$BIN" off >/dev/null; sleep 0.5
+"$BIN" deep-focus 5 >/dev/null; sleep 1.5
+S=$(st); [[ "$S" == "on"*"deep focus"* ]] && check "starts and turns focus on" ok ok || check "starts and turns focus on" "on … deep focus" "$S"
+check "menu bar kept visible (session)" "yes" "$([[ "$(st)" == *"left"* ]] && echo yes || echo no)"
+"$BIN" off >/dev/null; sleep 0.5;      S=$(st); [[ "$S" == on* ]] && check "off refused" ok ok || check "off refused" "on…" "$S"
+"$BIN" toggle >/dev/null; sleep 0.5;   S=$(st); [[ "$S" == on* ]] && check "toggle refused" ok ok || check "toggle refused" "on…" "$S"
+"$BIN" deep-focus 10 >/dev/null; sleep 0.5; S=$(st); [[ "$S" == *"5 min left"* || "$S" == *"4 min left"* ]] && check "second start doesn't reset the timer" ok ok || check "second start doesn't reset the timer" "…5 min left" "$S"
+check "session persisted"         "yes" "$(defaults read $D deepFocusSession >/dev/null 2>&1 && echo yes || echo no)"
+"$BIN" deep-focus end >/dev/null; sleep 1
+check "ends, focus back off"      "off" "$(st)"
+check "session record cleared"    "no" "$(defaults read $D deepFocusSession >/dev/null 2>&1 && echo yes || echo no)"
+
+# ---------------------------------------------------------------------------------------------
+section "7. Crash restore and crash-loop guard"
+"$BIN" pin >/dev/null; sleep 1;        check "pinned before crash" "on (pin)" "$(st)"
+kill -9 "$(pgrep -x PixelFocus)"; wait_stopped
+open -g "$APP"; wait_running; sleep 1
+check "relaunch after crash restores" "on (pin)" "$(st)"
+kill -9 "$(pgrep -x PixelFocus)"; wait_stopped
+open -g "$APP"; wait_running; sleep 1
+check "crash right after restore: starts off" "off" "$(st)"
+"$BIN" on >/dev/null; sleep 0.5; "$BIN" quit >/dev/null; wait_stopped
+open -g "$APP"; wait_running; sleep 1
+check "normal quit: nothing restored" "off" "$(st)"
+check "no session record after quit"  "no" "$(defaults read $D focusSession >/dev/null 2>&1 && echo yes || echo no)"
+
+# ---------------------------------------------------------------------------------------------
+section "8. Corrupted preferences"
+"$BIN" quit >/dev/null; wait_stopped
+defaults write $D opacity -float nan
+defaults write $D padding -float 1e30
+defaults write $D deepFocusMinutes -int 999999
+defaults write $D hotKeys -data deadbeef
+defaults write $D appRules -data "$(hexjson '[{"bundleID":"","name":"x","behavior":"window","darkness":1e308}]')"
+defaults write $D deepFocusSession -data "$(hexjson '{"allowedBundleIDs":[],"startedAt":0,"endsAt":1e300,"wifiOff":false,"wifiWasOn":false}')"
+defaults write $D savingsModel -data "$(hexjson '{"wattsPerFullCoverage":1e308,"lifetimeWh":-5}')"
+defaults write $D focusSession -data "$(hexjson '{"mode":{"crop":{"anchor":null,"rect":[[1e300,1e300],[5,5]]}}}')"
+defaults write $D lastUpdateCheck -string garbage
+open -g "$APP"; wait_running; sleep 2
+check "launches with corrupted prefs" "yes" "$(alive)"
+check "bogus Deep Focus session dropped" "no" "$(defaults read $D deepFocusSession >/dev/null 2>&1 && echo yes || echo no)"
+"$BIN" on >/dev/null; sleep 0.7
+check "NaN darkness falls back to 100%" "1.0" "$(pane_alpha)"
+"$BIN" settings >/dev/null; sleep 1.5; check "Settings opens with corrupted prefs" "yes" "$(alive)"
+"$BIN" quit >/dev/null; wait_stopped; fresh_prefs
+
+# ---------------------------------------------------------------------------------------------
+section "9. Hostile and rapid messages"
+open -g "$APP"; wait_running
+swift - <<'SWIFT' 2>/dev/null
+import Foundation
+let c = DistributedNotificationCenter.default()
+let n = Notification.Name("com.pixelfocus.command")
+for h in ["", ":", ":::", "app:", "app:|||", "darkness:nan", "darkness:-inf", "deep-focus:-1", "update:bogus",
+          String(repeating: "x", count: 100_000), "\u{0}", "login:", "auto-video:"] {
+    c.postNotificationName(n, object: h, userInfo: nil, deliverImmediately: true)
+}
+let cmds = ["on", "off", "toggle", "pin", "follow", "add", "darkness:0.7", "darkness:1.0", "on", "add"]
+for i in 0..<600 { c.postNotificationName(n, object: cmds[i % cmds.count], userInfo: nil, deliverImmediately: true) }
+RunLoop.current.run(until: Date().addingTimeInterval(1))
+SWIFT
+sleep 3
+check "alive after hostile + 600 rapid messages" "yes" "$(alive)"
+S=$(st); [[ "$S" == on* || "$S" == off ]] && check "still answers status" ok ok || check "still answers status" "on…|off" "$S"
+
+# ---------------------------------------------------------------------------------------------
+section "10. Other commands"
+"$BIN" measure >/dev/null; sleep 1.5;  check "measure (refuses on AC, or runs)" "yes" "$(alive)"
+"$BIN" update >/dev/null; sleep 6;     check "update check" "yes" "$(alive)"
+"$BIN" video >/dev/null; sleep 1.5;    S=$(st); check "video command survives" "yes" "$(alive)"
+"$BIN" off >/dev/null; sleep 0.5
+"$BIN" quit >/dev/null; wait_stopped;  check "quit" "not running" "$(st)"
+
+echo; echo "Passed $PASS, failed $FAIL"
+[[ $FAIL -eq 0 ]]
