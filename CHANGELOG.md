@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.13.1
+- **Deep Focus brings back every app it hid, even after a restart.** The list of apps it hid is now saved with the session, so if PixelFocus crashes or updates itself mid-session, those apps still come back when the session ends (tested: forced kill during a session, automatic restart, end → all apps visible again).
+
 ## 1.13.0
 - **Picture-in-picture stays lit.** A PiP video (Chrome, Edge, Brave, Arc, Firefox, or Safari and other apps through macOS's own PiP) is never blacked out, in every focus mode: watch in the corner while you work in another window, and everything else stays dark.
 - One window-server query per refresh now serves both normal and PiP windows, so the new check costs no extra energy (measured: 0.1% CPU, no idle wakeups with a PiP open).
