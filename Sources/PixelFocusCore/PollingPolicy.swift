@@ -10,13 +10,15 @@ import Foundation
 /// - `active` (4 Hz) for a while after the last change,
 /// - `idle` (~1.3 Hz) otherwise,
 /// - `deepIdle` (~0.7 Hz) once nothing has changed for a minute (reading, watching),
-/// - no polling at all for a fixed crop.
+/// - `fixedArea` (every 3 s) for a fixed crop: its area never moves, so this only notices a
+///   picture-in-picture video appearing or closing (nothing is redrawn unless one did).
 /// App activation and Space switches trigger immediate refreshes separately.
 public struct PollingPolicy: Equatable {
     public var interactive: TimeInterval = 1.0 / 30
     public var active: TimeInterval = 0.25
     public var idle: TimeInterval = 0.75
     public var deepIdle: TimeInterval = 1.5
+    public var fixedArea: TimeInterval = 3
     /// Stay at the interactive rate for this long after the last mouse event.
     public var interactionWindow: TimeInterval = 0.6
     /// Drop to the idle rate after this long without a change.
@@ -28,7 +30,7 @@ public struct PollingPolicy: Equatable {
 
     public func interval(now: TimeInterval, lastInteraction: TimeInterval?,
                          lastChange: TimeInterval?, mode: FocusMode) -> TimeInterval? {
-        guard mode.needsTracking else { return nil }
+        guard mode.needsTracking else { return fixedArea }
         if let t = lastInteraction, now - t < interactionWindow { return interactive }
         if let t = lastChange, now - t < idleAfter { return active }
         if let c = lastChange, now - c >= deepIdleAfter,
