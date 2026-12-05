@@ -10,6 +10,8 @@ final class FakeSource: WindowSource {
 
     func onScreenWindows() -> [WindowInfo] { listCalls += 1; return windows }
     func windowExists(_ id: UInt32) -> Bool { hidden.contains(id) || windows.contains { $0.id == id } }
+    var pip: [WindowInfo] = []
+    func pictureInPictureWindows() -> [WindowInfo] { pip }
 }
 
 final class ResolverTests: XCTestCase {

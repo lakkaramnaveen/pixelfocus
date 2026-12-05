@@ -131,9 +131,13 @@ public struct Resolution: Equatable {
     public var holes: [Hole]
     public var mode: FocusMode
     public var event: ResolutionEvent?
+    /// How many of `holes` (at the end) are picture-in-picture windows rather than the mode's own.
+    public var pictureInPictureCount = 0
 
     /// The single lit area of the one-area modes.
-    public var hole: CGRect? { holes.first?.rect }
+    public var hole: CGRect? { modeHoles.first?.rect }
+    /// The mode's own lit areas, without picture-in-picture windows.
+    public var modeHoles: ArraySlice<Hole> { holes.dropLast(pictureInPictureCount) }
 
     public init(hole: CGRect?, mode: FocusMode, event: ResolutionEvent? = nil) {
         self.init(holes: hole.map { [Hole(rect: $0, isWindow: mode.holeIsWindow)] } ?? [], mode: mode, event: event)
@@ -156,12 +160,28 @@ public struct Resolution: Equatable {
 public struct HoleResolver {
     public var selfPID: Int32
     public var padding: CGFloat
+    /// Which picture-in-picture windows may stay lit (Deep Focus allows only its apps' ones).
+    public var allowsPictureInPicture: (WindowInfo) -> Bool
 
-    public init(selfPID: Int32, padding: CGFloat = 0) {
-        self.selfPID = selfPID; self.padding = padding
+    public init(selfPID: Int32, padding: CGFloat = 0, allowsPictureInPicture: @escaping (WindowInfo) -> Bool = { _ in true }) {
+        self.selfPID = selfPID; self.padding = padding; self.allowsPictureInPicture = allowsPictureInPicture
     }
 
+    /// Picture-in-picture videos stay lit in every mode: they're what you chose to watch while
+    /// working in another window. They come after the mode's own areas (callers read `hole`).
     public func resolve(mode: FocusMode, source: WindowSource, previous: CGRect?) -> Resolution {
+        var r = resolveMode(mode, source: source, previous: previous)
+        // Padded like other windows: corner rounding uses the padded radius for every window area.
+        let pip = source.pictureInPictureWindows()
+            .filter { $0.pid != selfPID && allowsPictureInPicture($0) }
+            .map { Hole(rect: $0.frame.insetBy(dx: -padding, dy: -padding), isWindow: true) }
+            .filter { p in !r.holes.contains { $0.rect.contains(p.rect) } }
+        r.holes += pip
+        r.pictureInPictureCount = pip.count
+        return r
+    }
+
+    private func resolveMode(_ mode: FocusMode, source: WindowSource, previous: CGRect?) -> Resolution {
         if case .crop(nil, let rect) = mode { return Resolution(hole: rect, mode: mode) }
 
         let windows = source.onScreenWindows()

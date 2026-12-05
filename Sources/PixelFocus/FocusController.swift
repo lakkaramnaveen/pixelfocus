@@ -42,6 +42,10 @@ final class FocusController {
 
     /// What's lit right now (one area, or several in multi mode).
     private var holes: [Hole] = []
+    /// The mode's own lit area from the last refresh (holes minus picture-in-picture windows).
+    private var modeHole: CGRect?
+    /// Set by the app: during Deep Focus only the allowed apps' picture-in-picture stays lit.
+    var allowsPictureInPicture: (WindowInfo) -> Bool = { _ in true }
     private var appliedRects: [CGRect] = []
     private var needsApply = true
     private var timer: Timer?
@@ -93,6 +97,7 @@ final class FocusController {
             mask.hide()
             mode = .follow
             holes = []
+            modeHole = nil
             appliedRects = []
         }
         onStateChange?()
@@ -180,8 +185,11 @@ final class FocusController {
 
     private func refresh() {
         guard isActive else { return }
-        let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding))
-        let result = resolver.resolve(mode: mode, source: source, previous: holes.first?.rect)
+        let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding),
+                                    allowsPictureInPicture: allowsPictureInPicture)
+        // `previous` is the mode's own area: a picture-in-picture window must never become it.
+        let result = resolver.resolve(mode: mode, source: source, previous: modeHole)
+        modeHole = result.hole
 
         let modeChanged = result.mode != mode
         mode = result.mode

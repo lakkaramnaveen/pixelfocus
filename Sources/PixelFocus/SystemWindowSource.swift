@@ -4,17 +4,49 @@ import PixelFocusCore
 /// `WindowSource` backed by the macOS window server.
 ///
 /// `CGWindowListCopyWindowInfo` returns bounds, PID, layer and alpha without any privacy
-/// permission (window *titles* would need Screen Recording, and we don't use them).
+/// permission (window *titles* need Screen Recording; they're only a bonus hint for PiP).
 struct SystemWindowSource: WindowSource {
     var frontmostPID: Int32? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
 
+    /// One window-server query serves both the normal and the picture-in-picture lists of a
+    /// refresh (at 30 Hz while dragging, a second query would double the cost).
+    private static let lock = NSLock()
+    private static var cached: (time: TimeInterval, list: [[String: Any]])?
+
+    private static func snapshot() -> [[String: Any]] {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock(); defer { lock.unlock() }
+        if let c = cached, now - c.time >= 0, now - c.time < 0.02 { return c.list }
+        let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                    as? [[String: Any]]) ?? []
+        cached = (now, list)
+        return list
+    }
+
     func onScreenWindows() -> [WindowInfo] {
-        let raw = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                   as? [[String: Any]]) ?? []
+        let raw = Self.snapshot()
         // CG coordinates are relative to the top-left of the *primary* display (screens[0]).
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let windows = raw.compactMap { Self.parse($0, primaryHeight: primaryHeight) }
         return WindowSelector.visible(windows, screens: NSScreen.screens.map(\.frame))
+    }
+
+    func pictureInPictureWindows() -> [WindowInfo] {
+        let raw = Self.snapshot()
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        var bundles: [pid_t: String?] = [:]
+        return raw.compactMap { info -> WindowInfo? in
+            guard let layer = info[kCGWindowLayer as String] as? Int, PictureInPicture.layers.contains(layer),
+                  let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            if bundles[pid] == nil { bundles[pid] = .some(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier) }
+            guard PictureInPicture.isPiP(layer: layer, bundleID: bundles[pid] ?? nil,
+                                         title: info[kCGWindowName as String] as? String, frame: rect,
+                                         alpha: info[kCGWindowAlpha as String] as? Double ?? 1) else { return nil }
+            return WindowInfo(id: id, pid: pid, frame: Geometry.cgToAppKit(rect, primaryHeight: primaryHeight))
+        }
     }
 
     func windowExists(_ id: UInt32) -> Bool {

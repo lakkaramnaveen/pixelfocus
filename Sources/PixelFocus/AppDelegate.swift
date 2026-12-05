@@ -55,6 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu = StatusMenu(app: self)
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }
+        // Deep Focus: a blocked app's picture-in-picture video must not stay lit. System PiP
+        // (PIPAgent) can't be traced to its app, so it's dark during a session.
+        focus.allowsPictureInPicture = { [weak self] w in
+            guard let s = self?.deepFocus.session else { return true }
+            guard let id = NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier else { return false }
+            return s.allowedBundleIDs.contains(id)
+        }
         focus.onEvent = { [weak self] e in
             if e == .targetClosed { self?.targetClosed() }
             if e == .areaOffscreen { self?.hint("Display disconnected · its area is no longer lit") }
@@ -451,6 +458,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             r.updateAvailable = updater.available.map { $0.version?.description ?? $0.tag }
             DistributedNotificationCenter.default().postNotificationName(
                 Notify.reply, object: r.lines().joined(separator: "\n"), userInfo: nil, deliverImmediately: true)
+        case .savings:
+            let lines = meter.model.reportLines(now: Date(), currentWatts: meter.currentSavingsWatts,
+                                                fullChargeWh: PowerMeter.read()?.fullChargeWh)
+            DistributedNotificationCenter.default().postNotificationName(
+                Notify.reply, object: lines.joined(separator: "\n"), userInfo: nil, deliverImmediately: true)
         case .quit: quit()
         case .uninstall:
             // Confirm first: removing the login item and then having the user keep focusing

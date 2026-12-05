@@ -29,6 +29,7 @@ func printHelp() {
       auto-video <off|battery|always>
                           black out automatically while a video plays
       measure             measure how many watts focus mode saves (~32 s, on battery)
+      savings             energy saved: now, today, last 7 days, this year, all time
       doctor              check setup: signing, Accessibility, login, shortcuts, updates
       status              print "on (follow|pin|crop|video)", "off" or "not running"
       settings            open Settings
@@ -82,6 +83,15 @@ if let first = args.first {
         switch cmd {
         case .status:
             print(running ? (request() ?? "unknown (no reply)") : "not running")
+        case .savings:
+            if running, let report = request(.savings) { print(report) }
+            else {
+                // Not running: the saved totals are still in the preferences.
+                let model = UserDefaults.standard.data(forKey: "savingsModel")
+                    .flatMap { try? JSONDecoder().decode(SavingsModel.self, from: $0) } ?? SavingsModel()
+                print(model.reportLines(now: Date(), currentWatts: nil, fullChargeWh: PowerMeter.read()?.fullChargeWh)
+                    .joined(separator: "\n"))
+            }
         case .doctor:
             if running, let report = request(.doctor) { print(report) }
             else { print(DoctorReport.basic(running: false).lines().joined(separator: "\n")) }

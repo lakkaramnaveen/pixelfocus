@@ -84,6 +84,7 @@ for bad in bogus ":" ":::" "darkness 49" "darkness 101" "darkness abc" "darkness
   check "rejects '$bad' (exit 2)" "2" "$("$BIN" $bad >/dev/null 2>&1; echo $?)"
 done
 check "rejects empty string arg" "2" "$("$BIN" "" >/dev/null 2>&1; echo $?)"
+check "savings works while stopped" "yes" "$("$BIN" savings | grep -qE '^All time|Not measured' && echo yes || echo no)"
 check "doctor works while stopped" "yes" "$("$BIN" doctor | grep -q '^Running *no' && echo yes || echo no)"
 
 # ---------------------------------------------------------------------------------------------
@@ -205,6 +206,7 @@ S=$(st); [[ "$S" == on* || "$S" == off ]] && check "still answers status" ok ok 
 
 # ---------------------------------------------------------------------------------------------
 section "10. Other commands"
+check "savings reports from the running app" "yes" "$("$BIN" savings | grep -qE '^All time|Not measured' && echo yes || echo no)"
 D_OUT=$("$BIN" doctor)
 check "doctor reports from the running app" "yes" "$(grep -q '^Accessibility' <<<"$D_OUT" && grep -q '^Shortcuts' <<<"$D_OUT" && echo yes || echo no)"
 "$BIN" measure >/dev/null; sleep 1.5;  check "measure (refuses on AC, or runs)" "yes" "$(alive)"

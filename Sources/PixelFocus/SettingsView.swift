@@ -122,7 +122,7 @@ struct SettingsView: View {
 
             Section("Video") {
                 Toggle("Automatic video focus lights only the player, not the whole window", isOn: $settings.videoOnly)
-                Text("\(settings.key(.video).display) (Focus on Video) always lights just the player. Works in Safari, Chrome, Edge, Brave, Arc and most video sites; the lit area follows the player as you scroll.")
+                Text("\(settings.key(.video).display) (Focus on Video) always lights just the player. Works in Safari, Chrome, Edge, Brave, Arc and most video sites; the lit area follows the player as you scroll. Picture-in-picture videos always stay lit.")
                     .font(.caption).foregroundStyle(.secondary)
                 AccessibilityStatus()
             }

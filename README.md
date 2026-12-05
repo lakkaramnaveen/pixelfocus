@@ -121,6 +121,10 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
 Everything runs in user space. It never touches firmware, and quitting puts everything back (including Wi-Fi after Deep Focus).
 
+**Picture-in-picture stays lit.** A PiP video is never blacked out, whatever you focus on.
+
+**How much did it save?** `pixelfocus savings` shows today, the last 7 days, this year and all time.
+
 **Something off?** `pixelfocus doctor` checks signing, Accessibility, the login agent, shortcuts and updates, and says how to fix what it finds.
 
 **Updates itself.** *Check for Updates…* in the menu (or `pixelfocus update`) installs the latest release in place and restarts; it also checks about once a day (Settings → General).
