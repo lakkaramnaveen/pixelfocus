@@ -30,7 +30,15 @@ final class DeepFocusController {
     private var lastReturn: Date = .distantPast
     private var lastBlockedMessage: Date = .distantPast
     /// Apps we hid, so they can be brought back (without stealing focus) when the session ends.
-    private var hiddenByUs = Set<pid_t>()
+    /// Saved with the session: if PixelFocus restarts mid-session (crash, update), the apps it
+    /// hid before are still un-hidden at the end. (Process IDs stay valid while those apps run.)
+    private var hiddenByUs = Set<pid_t>() {
+        didSet {
+            if hiddenByUs.isEmpty { UserDefaults.standard.removeObject(forKey: hiddenKey) }
+            else { UserDefaults.standard.set(hiddenByUs.map(Int.init), forKey: hiddenKey) }
+        }
+    }
+    private let hiddenKey = "deepFocusHiddenPIDs"
 
     var remainingText: String? {
         guard let s = session else { return nil }
@@ -47,9 +55,12 @@ final class DeepFocusController {
             // Corrupted record: drop it, but still turn Wi-Fi back on if it says we turned it off.
             if s.shouldRestoreWiFi { WiFi.setPower(true) }
             UserDefaults.standard.removeObject(forKey: defaultsKey)
+            UserDefaults.standard.removeObject(forKey: hiddenKey)
             return
         }
         session = s
+        let saved = (UserDefaults.standard.array(forKey: hiddenKey) as? [Int]) ?? []
+        hiddenByUs = Set(saved.compactMap { pid_t(exactly: $0) }.filter { $0 > 0 })
         if s.isExpired(at: Date()) {
             end(message: "Deep Focus ended while PixelFocus wasn't running")
         } else {
@@ -158,7 +169,7 @@ final class DeepFocusController {
     }
 
     private func hide(_ app: NSRunningApplication) {
-        if !app.isHidden { hiddenByUs.insert(app.processIdentifier) }
+        if !app.isHidden, !hiddenByUs.contains(app.processIdentifier) { hiddenByUs.insert(app.processIdentifier) }
         app.hide()
     }
 
