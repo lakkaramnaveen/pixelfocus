@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.2
+- **Picture-in-picture also appears over a cropped area.** A fixed crop used to do no checking at all, so a PiP opened later stayed black until your next click. It now checks every 3 s (one cheap window lookup; nothing is redrawn unless a PiP appeared or closed). Measured: PiP lit 3.3 s after opening with no clicks; 0.05% CPU in crop mode.
+- System picture-in-picture (Safari, TV, QuickTime) verified live: it's a PIPAgent window on layer 19, now covered by a test.
+
 ## 1.13.1
 - **Deep Focus brings back every app it hid, even after a restart.** The list of apps it hid is now saved with the session, so if PixelFocus crashes or updates itself mid-session, those apps still come back when the session ends (tested: forced kill during a session, automatic restart, end → all apps visible again).
 

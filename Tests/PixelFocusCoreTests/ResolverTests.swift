@@ -185,7 +185,10 @@ final class LayoutAndPollingTests: XCTestCase {
         XCTAssertEqual(p.interval(now: 200, lastInteraction: 130, lastChange: 100, mode: .follow), p.deepIdle)
         XCTAssertEqual(p.interval(now: 200, lastInteraction: 170, lastChange: 100, mode: .follow), p.idle)
         XCTAssertEqual(p.interval(now: 200, lastInteraction: 199.9, lastChange: 100, mode: .follow), p.interactive)
-        XCTAssertNil(p.interval(now: 100, lastInteraction: 99.9, lastChange: 99.9, mode: .crop(anchor: nil, rect: .zero)))
+        // A fixed crop never moves: only a slow check for picture-in-picture, even mid-drag.
+        XCTAssertEqual(p.interval(now: 100, lastInteraction: 99.9, lastChange: 99.9, mode: .crop(anchor: nil, rect: .zero)), p.fixedArea)
+        XCTAssertEqual(p.interval(now: 100, lastInteraction: nil, lastChange: nil,
+                                  mode: .multi([.crop(anchor: nil, rect: .zero)])), p.fixedArea)
         XCTAssertNotNil(p.interval(now: 100, lastInteraction: nil, lastChange: nil, mode: .crop(anchor: 3, rect: .zero)))
     }
 }
