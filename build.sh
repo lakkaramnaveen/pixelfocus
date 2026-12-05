@@ -10,20 +10,39 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION=$(cat VERSION)
-# Swift Build (default from Swift 6.2/6.3, opt-in before) emits the constant values that the App
-# Intents metadata needs (Shortcuts, Siri, Focus filter); ask for it whenever the toolchain has it.
+# App Intents (Shortcuts, Siri, Focus filter) need the compiler's "constant values" for the
+# intent types. Ask for them explicitly, with the protocol list Xcode uses, so this works with
+# either SwiftPM build system and any Swift 5.9+ toolchain. PF_BUILD_SYSTEM=native|swiftbuild
+# forces one (for testing both).
 BUILD_SYSTEM=()
-swift build --help 2>/dev/null | grep -q "swiftbuild" && BUILD_SYSTEM=(--build-system swiftbuild)
+[[ -n "${PF_BUILD_SYSTEM:-}" ]] && BUILD_SYSTEM=(--build-system "$PF_BUILD_SYSTEM")
+CONST_FLAGS=(-Xswiftc -emit-const-values
+             -Xswiftc -Xfrontend -Xswiftc -const-gather-protocols-file
+             -Xswiftc -Xfrontend -Xswiftc "$PWD/scripts/appintents-protocols.json")
+SCRATCH=.build   # where the release build's products and const values live
 if [[ -n "${SANITIZE:-}" ]]; then
   # Debug build with a sanitizer (address | thread | undefined) for crash/race hunting.
   swift build -c debug --sanitize="$SANITIZE"
   BIN=$(swift build -c debug --sanitize="$SANITIZE" --show-bin-path)/PixelFocus
 elif [[ "${UNIVERSAL:-0}" == "1" ]]; then
-  swift build -c release --arch arm64 --arch x86_64 "${BUILD_SYSTEM[@]}"
-  BIN=$(swift build -c release --arch arm64 --arch x86_64 "${BUILD_SYSTEM[@]}" --show-bin-path)/PixelFocus
+  # One ordinary build per architecture, joined with lipo. (A single multi-arch `swift build`
+  # goes through a different engine that drops the const-value flags.)
+  # Each architecture gets its own build folder: the build systems share one otherwise, and
+  # slices (and const values) would overwrite each other.
+  SLICES=()
+  for ARCH in arm64 x86_64; do
+    ARGS=(-c release --arch "$ARCH" --scratch-path ".build/arch-$ARCH" ${BUILD_SYSTEM[@]+"${BUILD_SYSTEM[@]}"} "${CONST_FLAGS[@]}")
+    swift build "${ARGS[@]}"
+    SLICES+=("$(swift build "${ARGS[@]}" --show-bin-path)/PixelFocus")
+  done
+  SCRATCH=".build/arch-$(uname -m)"
+  BIN=$(mktemp -d)/PixelFocus
+  lipo -create "${SLICES[@]}" -output "$BIN"
 else
-  swift build -c release "${BUILD_SYSTEM[@]}"
-  BIN=$(swift build -c release "${BUILD_SYSTEM[@]}" --show-bin-path)/PixelFocus
+  # The same flags for --show-bin-path: they can change the output folder.
+  ARGS=(-c release ${BUILD_SYSTEM[@]+"${BUILD_SYSTEM[@]}"} "${CONST_FLAGS[@]}")
+  swift build "${ARGS[@]}"
+  BIN=$(swift build "${ARGS[@]}" --show-bin-path)/PixelFocus
 fi
 APP=build/PixelFocus.app
 rm -rf "$APP"
@@ -36,12 +55,15 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Build system (default since Swift 6.2) emits the compiler's constant values, and Xcode's
 # appintentsmetadataprocessor turns them into the metadata. Without either, the app still works;
 # it just has no Shortcuts actions (the CLI and URL scheme cover the same commands).
-CONSTS=$(find .build/out/Intermediates.noindex/PixelFocus.build -path '*PixelFocus-p.build*' -name '*.swiftconstvalues' 2>/dev/null \
-         | grep -E "/(arm64|x86_64)/" | grep "$(uname -m)" | head -1 || true)
+# The app module's const values from the release build, wherever the build system put them
+# (newest wins; unchanged files aren't rewritten by an incremental build, so no time filter).
+CONSTS=$(find "$SCRATCH" -name 'PixelFocus*.swiftconstvalues' -not -name 'PixelFocusCore*' 2>/dev/null \
+         | grep -iE '/release/' | xargs ls -t 2>/dev/null | head -1 || true)
 if [[ -n "$CONSTS" ]] && xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
   WORK=$(mktemp -d)
   find "$PWD/Sources/PixelFocus" -name '*.swift' > "$WORK/sources.txt"
-  echo "$PWD/$CONSTS" > "$WORK/consts.txt"
+  [[ "$CONSTS" = /* ]] || CONSTS="$PWD/$CONSTS"
+  echo "$CONSTS" > "$WORK/consts.txt"
   xcrun appintentsmetadataprocessor --quiet-warnings --force \
     --output "$APP/Contents/Resources" \
     --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swift)")")")" \
@@ -53,7 +75,7 @@ if [[ -n "$CONSTS" ]] && xcrun --find appintentsmetadataprocessor >/dev/null 2>&
     || { echo "warning: App Intents metadata failed (no Shortcuts actions):"; tail -3 "$WORK/log"; }
   rm -rf "$WORK"
 else
-  echo "warning: no App Intents metadata (needs Swift 6.2+ and Xcode); Shortcuts actions unavailable"
+  echo "warning: no App Intents metadata (needs Xcode's appintentsmetadataprocessor); Shortcuts actions unavailable"
 fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
