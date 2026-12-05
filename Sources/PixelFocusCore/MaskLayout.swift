@@ -5,9 +5,17 @@ public struct ScreenInfo: Equatable {
     public var frame: CGRect
     /// Height of the menu bar strip at the top (0 when it auto-hides).
     public var menuBarHeight: CGFloat
+    /// The laptop's own panel (the only one whose backlight runs on the battery).
+    public var isBuiltIn: Bool
 
-    public init(frame: CGRect, menuBarHeight: CGFloat) {
-        self.frame = frame; self.menuBarHeight = max(0, menuBarHeight)
+    public init(frame: CGRect, menuBarHeight: CGFloat, isBuiltIn: Bool = false) {
+        self.frame = frame; self.menuBarHeight = max(0, menuBarHeight); self.isBuiltIn = isBuiltIn
+    }
+
+    /// The displays to black out. With "built-in display only", external monitors stay normal
+    /// (they don't draw from the battery); with the lid closed that means none.
+    public static func toCover(_ screens: [ScreenInfo], builtInOnly: Bool) -> [ScreenInfo] {
+        builtInOnly ? screens.filter(\.isBuiltIn) : screens
     }
 }
 

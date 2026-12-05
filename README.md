@@ -121,6 +121,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
 Everything runs in user space. It never touches firmware, and quitting puts everything back (including Wi-Fi after Deep Focus).
 
+**Works with macOS Focus, Shortcuts and Siri.** Add PixelFocus as a Focus filter (System Settings → Focus) to black out the screen during Work or Reading, or use its Shortcuts actions ("Turn on PixelFocus").
+
 **Picture-in-picture stays lit.** A PiP video is never blacked out, whatever you focus on.
 
 **How much did it save?** `pixelfocus savings` shows today, the last 7 days, this year and all time.

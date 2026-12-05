@@ -213,7 +213,7 @@ final class FocusController {
             holes = result.holes
             needsApply = false
             lastChange = now
-            let screens = ScreenInfo.current
+            let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly)
             let keepMenuBar = settings.keepMenuBar || forceMenuBar
             let rects = MaskLayout.rects(screens: screens, holes: holes.map(\.rect), keepMenuBar: keepMenuBar)
             // Round corners only for areas that are whole windows (not crops or video players).

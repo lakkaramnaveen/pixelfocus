@@ -153,6 +153,7 @@ struct SettingsView: View {
                         if let c = EnergyFormat.charges(t.allTime, fullChargeWh: PowerMeter.read()?.fullChargeWh) {
                             Text("\(c) of this Mac's battery").font(.caption).foregroundStyle(.secondary)
                         }
+                        SavingsChart(series: meter.model.dailySeries(days: 30, now: Date()))
                     }
                     Picker("Menu bar shows", selection: $settings.menuBarCounter) {
                         ForEach(MenuBarCounter.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -180,6 +181,8 @@ struct SettingsView: View {
                     Slider(value: $settings.padding, in: 0...40, step: 2)
                 }
                 Toggle("Keep menu bar visible (clock, battery, Wi-Fi)", isOn: $settings.keepMenuBar)
+                Toggle("Black out only the built-in display", isOn: $settings.builtInOnly)
+                    .help("External monitors stay normal: they don't run on the battery. With the lid closed, nothing is blacked out.")
                 Toggle("Match rounded window corners", isOn: $settings.roundCorners)
                     .help("Blacks out the desktop that would show through the window's rounded corners.")
                 Picker("Clicks on black area", selection: $settings.blockClicks) {

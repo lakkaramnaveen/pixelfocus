@@ -36,4 +36,20 @@ final class SavingsReportTests: XCTestCase {
         XCTAssertEqual(Command(arguments: ["energy"]), .savings)
         XCTAssertEqual(Command(arguments: [Command.savings.wireValue]), .savings)
     }
+
+    func testDailySeriesFillsGaps() {
+        var m = SavingsModel()
+        m.record(wattsPerFullCoverage: 4)
+        let now = Date(timeIntervalSince1970: 1_780_000_000)
+        m.addSaved(watts: 3, seconds: 3600, at: now, calendar: cal)
+        m.addSaved(watts: 6, seconds: 3600, at: now.addingTimeInterval(-3 * 86400), calendar: cal)
+        let series = m.dailySeries(days: 30, now: now, calendar: cal)
+        XCTAssertEqual(series.count, 30)
+        XCTAssertEqual(series.last?.wh, 3)
+        XCTAssertEqual(series[26].wh, 6)
+        XCTAssertEqual(series.filter { $0.wh == 0 }.count, 28)
+        XCTAssertEqual(series.last?.day, cal.startOfDay(for: now))
+        XCTAssertTrue(zip(series, series.dropFirst()).allSatisfy { $0.day < $1.day })
+        XCTAssertTrue(m.dailySeries(days: 0, now: now, calendar: cal).isEmpty)
+    }
 }

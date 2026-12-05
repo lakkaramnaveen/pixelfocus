@@ -72,6 +72,8 @@ extension ScreenInfo {
     /// Current displays. The menu bar height is derived from `visibleFrame` (the Dock is never
     /// at the top, so the top inset is purely the menu bar, and 0 when it auto-hides).
     static var current: [ScreenInfo] {
-        NSScreen.screens.map { ScreenInfo(frame: $0.frame, menuBarHeight: $0.frame.maxY - $0.visibleFrame.maxY) }
+        NSScreen.screens.map {
+            ScreenInfo(frame: $0.frame, menuBarHeight: $0.frame.maxY - $0.visibleFrame.maxY, isBuiltIn: $0.isBuiltIn)
+        }
     }
 }

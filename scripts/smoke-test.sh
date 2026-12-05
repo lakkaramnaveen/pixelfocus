@@ -98,8 +98,17 @@ if pmset -g assertions | grep -q "Video Wake Lock"; then
   "$BIN" auto-video always >/dev/null
   sleep 7      # poll (3 s) + start delay (2 s)
   S=$("$BIN" status)   # "video" when Accessibility is granted, else the whole-window pin fallback
-  [[ "$S" == "on (pin)" || "$S" == "on (video)" ]] && check "auto-on for playing video" ok ok \
-    || check "auto-on for playing video" "on (pin|video)" "$S"
+  # A video playing in picture-in-picture is followed in "follow" mode instead (the PiP stays lit).
+  PIP=$(swift -e 'import AppKit
+    let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    print(l.contains { w in let layer = w["kCGWindowLayer"] as? Int ?? 0
+      return layer > 0 && layer < 24 && (w["kCGWindowOwnerName"] as? String ?? "") != "PixelFocus"
+        && ((w["kCGWindowBounds"] as? [String: Double])?["Width"] ?? 0) >= 120 } ? "yes" : "no")' 2>/dev/null || echo no)
+  if [[ "$PIP" == yes && "$S" == "on (follow)" ]]; then check "auto-on for playing video (in PiP: follow)" ok ok
+  else
+    [[ "$S" == "on (pin)" || "$S" == "on (video)" ]] && check "auto-on for playing video" ok ok \
+      || check "auto-on for playing video" "on (pin|video)" "$S"
+  fi
   "$BIN" off >/dev/null; sleep 4
   check "user off is respected (snooze)" "off" "$("$BIN" status)"
   "$BIN" auto-video off >/dev/null

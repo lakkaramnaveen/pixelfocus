@@ -202,3 +202,16 @@ extension SavingsModel {
         return out
     }
 }
+
+extension SavingsModel {
+    /// One entry per calendar day, oldest first, ending today; days without savings are 0
+    /// (so the chart's bars line up with the calendar instead of skipping gaps).
+    public func dailySeries(days: Int, now: Date, calendar: Calendar = .current) -> [(day: Date, wh: Double)] {
+        guard days > 0 else { return [] }
+        let today = calendar.startOfDay(for: now)
+        return (0..<days).reversed().compactMap { back in
+            guard let d = calendar.date(byAdding: .day, value: -back, to: today) else { return nil }
+            return (d, max(0, savedWh(day: Self.dayKey(d, calendar: calendar))))
+        }
+    }
+}
