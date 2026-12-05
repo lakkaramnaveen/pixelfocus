@@ -440,6 +440,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if deepFocus.isActive { status += " · deep focus, \(deepFocus.remainingText ?? "")" }
             DistributedNotificationCenter.default().postNotificationName(
                 Notify.reply, object: status, userInfo: nil, deliverImmediately: true)
+        case .doctor:
+            var r = DoctorReport.basic(running: true)
+            r.accessibilityAllowed = VideoLocator.isTrusted
+            r.underLoginAgent = LoginItem.isRunningUnderAgent
+            r.focus = focus.statusDescription + (deepFocus.isActive ? " · deep focus, \(deepFocus.remainingText ?? "")" : "")
+            r.displays = NSScreen.screens.count
+            r.shortcutConflicts = shortcutConflicts.map { "\(settings.key($0).display) (\($0.title))" }
+            r.savingsCalibrated = PowerMeter.hasBattery ? meter.isCalibrated : nil
+            r.updateAvailable = updater.available.map { $0.version?.description ?? $0.tag }
+            DistributedNotificationCenter.default().postNotificationName(
+                Notify.reply, object: r.lines().joined(separator: "\n"), userInfo: nil, deliverImmediately: true)
         case .quit: quit()
         case .uninstall:
             // Confirm first: removing the login item and then having the user keep focusing
@@ -896,7 +907,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settings.showHints { HUD.shared.show(s, duration: duration) }
     }
 
+    /// Shortcuts another app already owns (for `pixelfocus doctor`).
+    private var shortcutConflicts: [HotKeyAction] = []
+
     private func reportHotKeyConflicts(_ failed: [HotKeyAction]) {
+        shortcutConflicts = failed
         guard !failed.isEmpty else { return }
         let names = failed.map { "\(settings.key($0).display) (\($0.title))" }.joined(separator: ", ")
         HUD.shared.show("Shortcut already used by another app: \(names). Change it in Settings.", duration: 5)
