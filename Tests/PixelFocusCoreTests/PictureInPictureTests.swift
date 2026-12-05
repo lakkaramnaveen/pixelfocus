@@ -7,6 +7,9 @@ final class PictureInPictureTests: XCTestCase {
     func testRecognizesPiPWindows() {
         XCTAssertTrue(PictureInPicture.isPiP(layer: 3, bundleID: "com.google.Chrome", title: nil, frame: video, alpha: 0.96))
         XCTAssertTrue(PictureInPicture.isPiP(layer: 3, bundleID: "com.apple.PIPAgent", title: nil, frame: video, alpha: 1))
+        // Measured: system PiP (Safari, TV, QuickTime, AVKit) is a 409×279 PIPAgent window on layer 19.
+        XCTAssertTrue(PictureInPicture.isPiP(layer: 19, bundleID: "com.apple.PIPAgent", title: nil,
+                                             frame: CGRect(x: 0, y: 0, width: 409, height: 279), alpha: 1))
         XCTAssertTrue(PictureInPicture.isPiP(layer: 3, bundleID: "com.example.player", title: "Picture in Picture",
                                              frame: video, alpha: 1))
         XCTAssertTrue(PictureInPicture.isPiP(layer: 3, bundleID: "com.google.Chrome", title: nil,

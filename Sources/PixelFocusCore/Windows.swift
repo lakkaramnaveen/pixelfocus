@@ -29,8 +29,9 @@ extension WindowSource {
 }
 
 /// Recognizes picture-in-picture video windows. They aren't normal (layer 0) windows: Chrome,
-/// Edge, Brave, Arc and Firefox show PiP as their own floating window (layer 3); Safari, the TV
-/// app, QuickTime and most native players hand the video to the system's PIPAgent.
+/// Edge, Brave, Arc and Firefox show PiP as their own floating window (layer 3, measured with
+/// Chrome); Safari, the TV app, QuickTime and most native players hand the video to the system's
+/// PIPAgent (layer 19, measured with an AVKit player).
 /// Window titles need Screen Recording access, so the title is only a bonus signal.
 public enum PictureInPicture {
     public static let systemAgent = "com.apple.PIPAgent"
