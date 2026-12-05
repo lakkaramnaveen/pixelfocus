@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.0
+- **`pixelfocus savings`** prints the energy focus mode has saved (now, today, last 7 days, this year, all time) and how much of a full charge that is. It works even when the app isn't running.
+- Tests: 123 unit tests; the scenario matrix covers `savings`.
+
 ## 1.11.0
 - **`pixelfocus doctor`** checks the setup in one go and says how to fix what's wrong: version and architecture, how the app is signed, whether Accessibility is allowed (video player focus), the login agent, shortcuts another app has taken, whether energy savings were measured, and update status. Works (in part) even when the app isn't running.
 - Tests: 119 unit tests; the scenario matrix covers `doctor`.

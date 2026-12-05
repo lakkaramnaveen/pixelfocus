@@ -451,6 +451,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             r.updateAvailable = updater.available.map { $0.version?.description ?? $0.tag }
             DistributedNotificationCenter.default().postNotificationName(
                 Notify.reply, object: r.lines().joined(separator: "\n"), userInfo: nil, deliverImmediately: true)
+        case .savings:
+            let lines = meter.model.reportLines(now: Date(), currentWatts: meter.currentSavingsWatts,
+                                                fullChargeWh: PowerMeter.read()?.fullChargeWh)
+            DistributedNotificationCenter.default().postNotificationName(
+                Notify.reply, object: lines.joined(separator: "\n"), userInfo: nil, deliverImmediately: true)
         case .quit: quit()
         case .uninstall:
             // Confirm first: removing the login item and then having the user keep focusing

@@ -178,3 +178,27 @@ public enum EnergyFormat {
         return String(format: "≈ %.1f full charges", ratio)
     }
 }
+
+extension SavingsModel {
+    /// `pixelfocus savings`: what focus mode has saved, as "label  value" lines.
+    /// `currentWatts` is the live saving (nil when focus is off); `fullChargeWh` the battery size.
+    public func reportLines(now: Date, currentWatts: Double?, fullChargeWh: Double?,
+                            calendar: Calendar = .current) -> [String] {
+        guard wattsPerFullCoverage != nil else {
+            return ["Not measured yet: choose Measure Power Savings… in the menu once, on battery."]
+        }
+        func row(_ label: String, _ wh: Double) -> String {
+            let charges = EnergyFormat.charges(wh, fullChargeWh: fullChargeWh).map { " (\($0))" } ?? ""
+            return label.padding(toLength: 16, withPad: " ", startingAt: 0) + EnergyFormat.format(wh) + charges
+        }
+        var out: [String] = []
+        if let w = currentWatts {
+            out.append("Now".padding(toLength: 16, withPad: " ", startingAt: 0) + String(format: "saving %.1f W", w))
+        }
+        out.append(row("Today", savedWh(day: Self.dayKey(now, calendar: calendar))))
+        out.append(row("Last 7 days", savedWh(lastDays: 7, now: now, calendar: calendar)))
+        out.append(row("This year", savedThisYear(now: now, calendar: calendar)))
+        out.append(row("All time", totalSavedWh))
+        return out
+    }
+}
