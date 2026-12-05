@@ -20,6 +20,42 @@ public protocol WindowSource {
     func windowExists(_ id: UInt32) -> Bool
     /// PID of the app that currently has keyboard focus.
     var frontmostPID: Int32? { get }
+    /// Picture-in-picture video windows (they float above normal windows), front to back.
+    func pictureInPictureWindows() -> [WindowInfo]
+}
+
+extension WindowSource {
+    public func pictureInPictureWindows() -> [WindowInfo] { [] }
+}
+
+/// Recognizes picture-in-picture video windows. They aren't normal (layer 0) windows: Chrome,
+/// Edge, Brave, Arc and Firefox show PiP as their own floating window (layer 3); Safari, the TV
+/// app, QuickTime and most native players hand the video to the system's PIPAgent.
+/// Window titles need Screen Recording access, so the title is only a bonus signal.
+public enum PictureInPicture {
+    public static let systemAgent = "com.apple.PIPAgent"
+    /// Apps whose floating windows are PiP players.
+    public static let browsers: Set<String> = [
+        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary",
+        "org.chromium.Chromium", "com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev",
+        "com.brave.Browser", "com.brave.Browser.beta", "company.thebrowser.Browser", "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera", "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition",
+        "org.mozilla.nightly", "app.zen-browser.zen", "com.kagi.kagimacOS", "com.apple.Safari",
+    ]
+    /// Floating levels (above normal windows, below the menu bar and our mask).
+    public static let layers = 1...23
+    public static let minSize = CGSize(width: 120, height: 68)
+    /// Landscape 21:9 down to portrait 9:16 (vertical videos, Shorts).
+    public static let aspectRange: ClosedRange<CGFloat> = 0.5...2.6
+
+    public static func isPiP(layer: Int, bundleID: String?, title: String?, frame: CGRect, alpha: Double) -> Bool {
+        guard layers.contains(layer), alpha >= 0.05,
+              frame.width >= minSize.width, frame.height >= minSize.height,
+              aspectRange.contains(frame.width / frame.height) else { return false }
+        if bundleID == systemAgent { return true }
+        if let t = title?.lowercased(), t.contains("picture in picture") || t.contains("picture-in-picture") { return true }
+        return bundleID.map(browsers.contains) == true
+    }
 }
 
 /// Heuristics for picking "the window the user is looking at".

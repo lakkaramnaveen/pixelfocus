@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.0
+- **Picture-in-picture stays lit.** A PiP video (Chrome, Edge, Brave, Arc, Firefox, or Safari and other apps through macOS's own PiP) is never blacked out, in every focus mode: watch in the corner while you work in another window, and everything else stays dark.
+- One window-server query per refresh now serves both normal and PiP windows, so the new check costs no extra energy.
+- Tests: 128 unit tests.
+
 ## 1.12.0
 - **`pixelfocus savings`** prints the energy focus mode has saved (now, today, last 7 days, this year, all time) and how much of a full charge that is. It works even when the app isn't running.
 - Tests: 123 unit tests; the scenario matrix covers `savings`.

@@ -161,7 +161,19 @@ public struct HoleResolver {
         self.selfPID = selfPID; self.padding = padding
     }
 
+    /// Picture-in-picture videos stay lit in every mode: they're what you chose to watch while
+    /// working in another window. They come after the mode's own areas (callers read `hole`).
     public func resolve(mode: FocusMode, source: WindowSource, previous: CGRect?) -> Resolution {
+        var r = resolveMode(mode, source: source, previous: previous)
+        let pip = source.pictureInPictureWindows()
+            .filter { $0.pid != selfPID }
+            .map { Hole(rect: $0.frame, isWindow: true) }
+            .filter { p in !r.holes.contains { $0.rect.contains(p.rect) } }
+        r.holes += pip
+        return r
+    }
+
+    private func resolveMode(_ mode: FocusMode, source: WindowSource, previous: CGRect?) -> Resolution {
         if case .crop(nil, let rect) = mode { return Resolution(hole: rect, mode: mode) }
 
         let windows = source.onScreenWindows()
