@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Decides automatic on/off (video playing, battery). See `AutomationPolicy` for the rules.
     private var automation: AutomationPolicy
     private var automationTimer: Timer?
+    /// Whether automation last lit its video in picture-in-picture (switches only on changes).
+    private var automationVideoInPiP = false
     /// Video mode: finds the player and keeps the lit area on it as the page scrolls.
     private let videoLocator = VideoLocator()
     private var videoRefreshTimer: Timer?
@@ -47,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.launchCommand = launchCommand
         automation = AutomationPolicy(videoMode: Settings.shared.autoVideo,
                                       onBatteryAuto: Settings.shared.autoOnBattery)
+        automation.batteryThreshold = Settings.shared.autoOnBatteryBelow
     }
 
     // MARK: - Lifecycle
@@ -92,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.menu.refresh()
                 self.automation.videoMode = self.settings.autoVideo
                 self.automation.onBatteryAuto = self.settings.autoOnBattery
+                self.automation.batteryThreshold = self.settings.autoOnBatteryBelow
                 self.updateMediaPolling()
                 self.evaluateAutomation()
             }.store(in: &cancellables)
@@ -105,8 +109,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateMediaPolling()
             self?.evaluateAutomation()
         }
+        // Level changes only matter while a battery threshold is waiting to trigger.
+        power.onLevelChange = { [weak self] in
+            guard let self, self.settings.autoOnBattery, self.settings.autoOnBatteryBelow > 0,
+                  self.power.onBattery, !self.focus.isEnabled else { return }
+            self.evaluateAutomation()
+        }
         power.start()
         media.onChange = { [weak self] in self?.evaluateAutomation() }
+        media.isInPiP = { [weak self] pid in self?.focus.isPlayingInPiP(pid) ?? false }
         updateMediaPolling()
 
         deepFocus.onChange = { [weak self] in self?.deepFocusChanged() }
@@ -399,6 +410,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Single entry point for the CLI, URL scheme and launch arguments.
+    /// Runs a command for an App Intent (Shortcuts, Siri, Focus filter) and returns the text a
+    /// query command would have sent to the CLI.
+    func perform(_ command: Command) -> String? {
+        if let text = queryText(command) { return text }
+        handle(command)
+        return nil
+    }
+
+    /// Answers for the query commands (status, doctor, savings); nil for actions.
+    private func queryText(_ command: Command) -> String? {
+        switch command {
+        case .status:
+            var status = focus.statusDescription
+            if deepFocus.isActive { status += " · deep focus, \(deepFocus.remainingText ?? "")" }
+            return status
+        case .doctor:
+            var r = DoctorReport.basic(running: true)
+            r.accessibilityAllowed = VideoLocator.isTrusted
+            r.underLoginAgent = LoginItem.isRunningUnderAgent
+            r.focus = focus.statusDescription + (deepFocus.isActive ? " · deep focus, \(deepFocus.remainingText ?? "")" : "")
+            r.displays = NSScreen.screens.count
+            r.shortcutConflicts = shortcutConflicts.map { "\(settings.key($0).display) (\($0.title))" }
+            r.savingsCalibrated = PowerMeter.hasBattery ? meter.isCalibrated : nil
+            r.updateAvailable = updater.available.map { $0.version?.description ?? $0.tag }
+            return r.lines().joined(separator: "\n")
+        case .savings:
+            return meter.model.reportLines(now: Date(), currentWatts: meter.currentSavingsWatts,
+                                           fullChargeWh: PowerMeter.read()?.fullChargeWh).joined(separator: "\n")
+        default:
+            return nil
+        }
+    }
+
+    /// The macOS Focus filter changed (see FocusFilterPolicy).
+    func applyFocusFilter(blackOut: Bool, video: Bool) {
+        let key = "focusFilterOwnsSession"
+        let decision = FocusFilterPolicy.decide(blackOut: blackOut, video: video, isOn: focus.isEnabled,
+                                                turnedOnByFilter: UserDefaults.standard.bool(forKey: key))
+        UserDefaults.standard.set(decision.turnedOnByFilter, forKey: key)
+        switch decision.action {
+        case .turnOn(let video): video ? focusVideo() : userSetEnabled(true)
+        case .turnOff: userSetEnabled(false)
+        case .nothing: break
+        }
+    }
+
     private func handle(_ command: Command) {
         switch command {
         case .on: userSetEnabled(true)
@@ -442,27 +499,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if install { installUpdateNow() } else { checkForUpdates() }
         case .darkness(let d): settings.opacity = d
         case .autoVideo(let m): settings.autoVideo = m
-        case .status:
-            var status = focus.statusDescription
-            if deepFocus.isActive { status += " · deep focus, \(deepFocus.remainingText ?? "")" }
+        case .status, .doctor, .savings:
             DistributedNotificationCenter.default().postNotificationName(
-                Notify.reply, object: status, userInfo: nil, deliverImmediately: true)
-        case .doctor:
-            var r = DoctorReport.basic(running: true)
-            r.accessibilityAllowed = VideoLocator.isTrusted
-            r.underLoginAgent = LoginItem.isRunningUnderAgent
-            r.focus = focus.statusDescription + (deepFocus.isActive ? " · deep focus, \(deepFocus.remainingText ?? "")" : "")
-            r.displays = NSScreen.screens.count
-            r.shortcutConflicts = shortcutConflicts.map { "\(settings.key($0).display) (\($0.title))" }
-            r.savingsCalibrated = PowerMeter.hasBattery ? meter.isCalibrated : nil
-            r.updateAvailable = updater.available.map { $0.version?.description ?? $0.tag }
-            DistributedNotificationCenter.default().postNotificationName(
-                Notify.reply, object: r.lines().joined(separator: "\n"), userInfo: nil, deliverImmediately: true)
-        case .savings:
-            let lines = meter.model.reportLines(now: Date(), currentWatts: meter.currentSavingsWatts,
-                                                fullChargeWh: PowerMeter.read()?.fullChargeWh)
-            DistributedNotificationCenter.default().postNotificationName(
-                Notify.reply, object: lines.joined(separator: "\n"), userInfo: nil, deliverImmediately: true)
+                Notify.reply, object: queryText(command), userInfo: nil, deliverImmediately: true)
         case .quit: quit()
         case .uninstall:
             // Confirm first: removing the login item and then having the user keep focusing
@@ -855,21 +894,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let video = settings.autoVideo == .off ? nil : media.videoApp()
         let (action, recheckAt) = automation.evaluate(
             videoPID: video?.processIdentifier, onBattery: power.onBattery,
-            isEnabled: focus.isEnabled, now: ProcessInfo.processInfo.systemUptime)
+            isEnabled: focus.isEnabled, now: ProcessInfo.processInfo.systemUptime, batteryPercent: power.percent)
 
         switch action {
         case .none:
-            break
-        case .enableForVideo(let pid):
-            let name = video?.localizedName ?? "Video"
-            if settings.videoOnly && VideoLocator.isTrusted {
-                focusVideo(pid: pid, automatic: true)
-            } else if let w = focus.mainWindow(ofPID: pid) {
-                focus.setMode(.pin(w.id))
-            } else {
-                focus.setEnabled(true)
+            // Automation's video session: follow the video into and out of picture-in-picture.
+            // Only on a change, so a mode you picked yourself meanwhile isn't overridden.
+            if case .video(let pid)? = automation.reason, focus.isEnabled {
+                let inPiP = focus.isPlayingInPiP(pid)
+                if inPiP != automationVideoInPiP { lightVideo(pid: pid, announce: false) }
             }
-            hint("▶︎ \(name) is playing · focus on · \(settings.key(.toggle).display) to turn off")
+        case .enableForVideo(let pid):
+            lightVideo(pid: pid, announce: true, name: video?.localizedName)
         case .enableForBattery:
             focus.setEnabled(true)
             hint("On battery · focus on · \(settings.key(.toggle).display) to turn off")
@@ -883,6 +919,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.evaluateAutomation() }
             RunLoop.main.add(t, forMode: .common)
             automationTimer = t
+        }
+    }
+
+    /// What automation lights for a playing video. In picture-in-picture the PiP window is lit
+    /// in every mode, so follow the window you're working in; otherwise light the player (or
+    /// pin its window). Only switches when the right mode isn't already on.
+    private func lightVideo(pid: Int32, announce: Bool, name: String? = nil) {
+        let inPiP = focus.isPlayingInPiP(pid)
+        automationVideoInPiP = inPiP
+        if inPiP {
+            focus.setMode(.follow)
+            if !announce { hint("▶︎ Picture in picture · the rest stays dark") }
+        } else if settings.videoOnly && VideoLocator.isTrusted {
+            focusVideo(pid: pid, automatic: true)
+        } else if let w = focus.mainWindow(ofPID: pid) {
+            focus.setMode(.pin(w.id))
+        } else {
+            focus.setEnabled(true)
+        }
+        if announce {
+            hint("▶︎ \(name ?? "Video") is playing\(inPiP ? " in picture in picture" : "") · focus on · \(settings.key(.toggle).display) to turn off")
         }
     }
 

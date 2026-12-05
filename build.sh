@@ -26,6 +26,31 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PixelFocus"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
+# App Intents metadata (Shortcuts actions, Siri phrases, the Focus filter): macOS only finds them
+# through Contents/Resources/Metadata.appintents, which Xcode normally generates. Here the Swift
+# Build system (default since Swift 6.2) emits the compiler's constant values, and Xcode's
+# appintentsmetadataprocessor turns them into the metadata. Without either, the app still works;
+# it just has no Shortcuts actions (the CLI and URL scheme cover the same commands).
+CONSTS=$(find .build/out/Intermediates.noindex/PixelFocus.build -path '*PixelFocus-p.build*' -name '*.swiftconstvalues' 2>/dev/null \
+         | grep -E "/(arm64|x86_64)/" | grep "$(uname -m)" | head -1 || true)
+if [[ -n "$CONSTS" ]] && xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
+  WORK=$(mktemp -d)
+  find "$PWD/Sources/PixelFocus" -name '*.swift' > "$WORK/sources.txt"
+  echo "$PWD/$CONSTS" > "$WORK/consts.txt"
+  xcrun appintentsmetadataprocessor --quiet-warnings --force \
+    --output "$APP/Contents/Resources" \
+    --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swift)")")")" \
+    --module-name PixelFocus --sdk-root "$(xcrun --show-sdk-path)" \
+    --xcode-version "$(xcodebuild -version | sed -n 's/Build version //p')" \
+    --platform-family macOS --deployment-target 13.0 --target-triple "$(uname -m)-apple-macos13.0" \
+    --source-file-list "$WORK/sources.txt" --swift-const-vals-list "$WORK/consts.txt" \
+    --binary-file "$APP/Contents/MacOS/PixelFocus" >"$WORK/log" 2>&1 \
+    || { echo "warning: App Intents metadata failed (no Shortcuts actions):"; tail -3 "$WORK/log"; }
+  rm -rf "$WORK"
+else
+  echo "warning: no App Intents metadata (needs Swift 6.2+ and Xcode); Shortcuts actions unavailable"
+fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

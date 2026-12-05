@@ -40,7 +40,8 @@ public enum AutomationAction: Equatable {
 /// - **Video**: once a video has been playing for `startDelay` (avoids flicker from short
 ///   previews), turn on and pin the player. After the video has been gone for `stopDelay`
 ///   (pauses, next episode loading), turn off. Only undoes what automation did.
-/// - **Battery**: when unplugged, turn on; when plugged in, turn off.
+/// - **Battery**: when unplugged (and, with a threshold, once the charge drops to it), turn on;
+///   when plugged in, turn off.
 /// - **The user always wins**: if they turn focus mode off while automation had it on, that
 ///   video (or this battery session) is snoozed until it ends. If they turn it on themselves,
 ///   automation never turns it off.
@@ -49,6 +50,8 @@ public struct AutomationPolicy {
 
     public var videoMode: AutoVideoMode
     public var onBatteryAuto: Bool
+    /// Battery automation waits until the charge is at or below this percentage (0 = any level).
+    public var batteryThreshold: Int = 0
     public var startDelay: TimeInterval = 2
     public var stopDelay: TimeInterval = 20
 
@@ -74,8 +77,10 @@ public struct AutomationPolicy {
     }
 
     /// Feeds current inputs; returns what to do and when to call again (debounce deadlines).
-    public mutating func evaluate(videoPID pid: Int32?, onBattery: Bool, isEnabled: Bool,
-                                  now: TimeInterval) -> (AutomationAction, recheckAt: TimeInterval?) {
+    public mutating func evaluate(videoPID pid: Int32?, onBattery: Bool, isEnabled: Bool, now: TimeInterval,
+                                  batteryPercent: Int? = nil) -> (AutomationAction, recheckAt: TimeInterval?) {
+        // Unknown charge (no battery info) counts as low enough, so a threshold never blocks forever.
+        let batteryLow = batteryThreshold <= 0 || (batteryPercent ?? 0) <= batteryThreshold
         // Track playback with debounce bookkeeping.
         if let pid {
             // A new session starts if nothing was playing, or the last video ended longer ago
@@ -112,7 +117,7 @@ public struct AutomationPolicy {
                 }
                 return (.none, since + startDelay)
             }
-            if onBatteryAuto, onBattery, !snoozedBattery {
+            if onBatteryAuto, onBattery, batteryLow, !snoozedBattery {
                 reason = .battery
                 return (.enableForBattery, nil)
             }
@@ -122,13 +127,13 @@ public struct AutomationPolicy {
         switch reason {
         case .video:
             if !wantsVideo {
-                return finish(onBattery: onBattery)
+                return finish(onBattery: onBattery && batteryLow)
             }
             if !playing, let gone = videoGoneSince {
-                if now - gone >= stopDelay { return finish(onBattery: onBattery) }
+                if now - gone >= stopDelay { return finish(onBattery: onBattery && batteryLow) }
                 return (.none, gone + stopDelay)
             }
-            if videoPID == nil { return finish(onBattery: onBattery) }
+            if videoPID == nil { return finish(onBattery: onBattery && batteryLow) }
         case .battery:
             if !onBattery { reason = nil; return (.disable, nil) }
         case nil:

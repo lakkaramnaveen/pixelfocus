@@ -86,4 +86,13 @@ final class PictureInPictureTests: XCTestCase {
         XCTAssertEqual(r.holes.count, 1)
         XCTAssertTrue(r.modeHoles.isEmpty)
     }
+
+    func testIsPlayingInPiP() {
+        let chromePiP = WindowInfo(id: 9, pid: 100, frame: CGRect(x: 0, y: 0, width: 480, height: 270))
+        let systemPiP = WindowInfo(id: 8, pid: 77, frame: CGRect(x: 0, y: 0, width: 409, height: 279))
+        XCTAssertTrue(PictureInPicture.isPlayingInPiP(videoPID: 100, pipWindows: [chromePiP], agentPIDs: [77]))
+        XCTAssertFalse(PictureInPicture.isPlayingInPiP(videoPID: 200, pipWindows: [chromePiP], agentPIDs: [77]))
+        XCTAssertTrue(PictureInPicture.isPlayingInPiP(videoPID: 200, pipWindows: [systemPiP], agentPIDs: [77]))
+        XCTAssertFalse(PictureInPicture.isPlayingInPiP(videoPID: 200, pipWindows: [], agentPIDs: [77]))
+    }
 }

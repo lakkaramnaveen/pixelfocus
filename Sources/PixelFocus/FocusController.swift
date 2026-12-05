@@ -149,6 +149,13 @@ final class FocusController {
         WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
     }
 
+    /// Whether the video `pid` is playing is shown in picture-in-picture right now.
+    func isPlayingInPiP(_ pid: Int32) -> Bool {
+        let agents = Set(NSRunningApplication.runningApplications(withBundleIdentifier: PictureInPicture.systemAgent)
+            .map(\.processIdentifier))
+        return PictureInPicture.isPlayingInPiP(videoPID: pid, pipWindows: source.pictureInPictureWindows(), agentPIDs: agents)
+    }
+
     func windowInfo(id: UInt32) -> WindowInfo? {
         source.onScreenWindows().first { $0.id == id }
     }
