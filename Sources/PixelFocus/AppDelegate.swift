@@ -55,6 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu = StatusMenu(app: self)
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }
+        // Deep Focus: a blocked app's picture-in-picture video must not stay lit. System PiP
+        // (PIPAgent) can't be traced to its app, so it's dark during a session.
+        focus.allowsPictureInPicture = { [weak self] w in
+            guard let s = self?.deepFocus.session else { return true }
+            guard let id = NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier else { return false }
+            return s.allowedBundleIDs.contains(id)
+        }
         focus.onEvent = { [weak self] e in
             if e == .targetClosed { self?.targetClosed() }
             if e == .areaOffscreen { self?.hint("Display disconnected · its area is no longer lit") }

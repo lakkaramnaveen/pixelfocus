@@ -59,4 +59,28 @@ final class PictureInPictureTests: XCTestCase {
         src.frontmostPID = 200
         XCTAssertEqual(HoleResolver(selfPID: 1).resolve(mode: .follow, source: src, previous: nil).holes.count, 1)
     }
+
+    func testDeepFocusFilterAndPadding() {
+        let src = FakeSource()
+        src.windows = [WindowInfo(id: 1, pid: 200, frame: CGRect(x: 0, y: 0, width: 800, height: 600))]
+        src.frontmostPID = 200
+        let allowed = WindowInfo(id: 8, pid: 200, frame: CGRect(x: 1000, y: 50, width: 480, height: 270))
+        let blocked = WindowInfo(id: 9, pid: 300, frame: CGRect(x: 1000, y: 400, width: 480, height: 270))
+        src.pip = [allowed, blocked]
+        let r = HoleResolver(selfPID: 1, padding: 6) { $0.pid == 200 }.resolve(mode: .follow, source: src, previous: nil)
+        XCTAssertEqual(r.pictureInPictureCount, 1)
+        XCTAssertEqual(r.holes.last?.rect, allowed.frame.insetBy(dx: -6, dy: -6))   // padded like windows
+        XCTAssertFalse(r.holes.contains { $0.rect.intersects(blocked.frame) })
+    }
+
+    func testPiPNeverBecomesTheModeArea() {
+        // Only a PiP is visible (desktop in front): the mode's own area is empty, not the PiP.
+        let src = FakeSource()
+        src.frontmostPID = 200
+        src.pip = [WindowInfo(id: 9, pid: 100, frame: CGRect(x: 1000, y: 50, width: 480, height: 270))]
+        let r = HoleResolver(selfPID: 1).resolve(mode: .follow, source: src, previous: nil)
+        XCTAssertNil(r.hole)
+        XCTAssertEqual(r.holes.count, 1)
+        XCTAssertTrue(r.modeHoles.isEmpty)
+    }
 }

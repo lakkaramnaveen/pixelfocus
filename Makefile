@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup test sanitize build universal run smoke scenarios energy install uninstall icon clean
+.PHONY: help setup test sanitize build universal run smoke scenarios energy install uninstall icon clean soak
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36mmake %-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -50,3 +50,6 @@ icon: ## Regenerate Resources/AppIcon.icns
 
 clean: ## Remove build products
 	rm -rf .build build
+
+soak:  ## randomized property tests over 50 seeds
+	scripts/soak.sh

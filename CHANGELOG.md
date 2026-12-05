@@ -2,8 +2,11 @@
 
 ## 1.13.0
 - **Picture-in-picture stays lit.** A PiP video (Chrome, Edge, Brave, Arc, Firefox, or Safari and other apps through macOS's own PiP) is never blacked out, in every focus mode: watch in the corner while you work in another window, and everything else stays dark.
-- One window-server query per refresh now serves both normal and PiP windows, so the new check costs no extra energy.
-- Tests: 128 unit tests.
+- One window-server query per refresh now serves both normal and PiP windows, so the new check costs no extra energy (measured: 0.1% CPU, no idle wakeups with a PiP open).
+- **Deep Focus stays strict:** only the allowed apps' PiP stays lit during a session; a blocked app's video goes dark.
+- PiP areas are padded like windows, so rounded corners never clip the video with a large padding setting; a PiP is never mistaken for the area to keep while PixelFocus's own windows are in front.
+- New randomized property tests (black-out geometry, corner rounding, the resolver, PiP recognition) and `make soak`, which runs them over 50 seeds.
+- Tests: 134 unit tests.
 
 ## 1.12.0
 - **`pixelfocus savings`** prints the energy focus mode has saved (now, today, last 7 days, this year, all time) and how much of a full charge that is. It works even when the app isn't running.
