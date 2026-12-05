@@ -10,16 +10,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION=$(cat VERSION)
+# Swift Build (default from Swift 6.2/6.3, opt-in before) emits the constant values that the App
+# Intents metadata needs (Shortcuts, Siri, Focus filter); ask for it whenever the toolchain has it.
+BUILD_SYSTEM=()
+swift build --help 2>/dev/null | grep -q "swiftbuild" && BUILD_SYSTEM=(--build-system swiftbuild)
 if [[ -n "${SANITIZE:-}" ]]; then
   # Debug build with a sanitizer (address | thread | undefined) for crash/race hunting.
   swift build -c debug --sanitize="$SANITIZE"
   BIN=$(swift build -c debug --sanitize="$SANITIZE" --show-bin-path)/PixelFocus
 elif [[ "${UNIVERSAL:-0}" == "1" ]]; then
-  swift build -c release --arch arm64 --arch x86_64
-  BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/PixelFocus
+  swift build -c release --arch arm64 --arch x86_64 "${BUILD_SYSTEM[@]}"
+  BIN=$(swift build -c release --arch arm64 --arch x86_64 "${BUILD_SYSTEM[@]}" --show-bin-path)/PixelFocus
 else
-  swift build -c release
-  BIN=$(swift build -c release --show-bin-path)/PixelFocus
+  swift build -c release "${BUILD_SYSTEM[@]}"
+  BIN=$(swift build -c release "${BUILD_SYSTEM[@]}" --show-bin-path)/PixelFocus
 fi
 APP=build/PixelFocus.app
 rm -rf "$APP"
