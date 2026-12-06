@@ -104,4 +104,15 @@ final class PropertyTests: XCTestCase {
                                        frame: CGRect(x: 0, y: 0, width: w, height: h), alpha: .nan)
         }}}
     }
+
+    func testBuiltInOnlyLeavesExternalDisplaysAlone() {
+        let laptop = ScreenInfo(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), menuBarHeight: 33, isBuiltIn: true)
+        let monitor = ScreenInfo(frame: CGRect(x: 1728, y: 0, width: 2560, height: 1440), menuBarHeight: 0)
+        XCTAssertEqual(ScreenInfo.toCover([laptop, monitor], builtInOnly: false).count, 2)
+        XCTAssertEqual(ScreenInfo.toCover([laptop, monitor], builtInOnly: true), [laptop])
+        XCTAssertEqual(ScreenInfo.toCover([monitor], builtInOnly: true), [], "lid closed: nothing to black out")
+        let panes = MaskLayout.rects(screens: ScreenInfo.toCover([laptop, monitor], builtInOnly: true),
+                                     holes: [CGRect(x: 100, y: 100, width: 400, height: 300)], keepMenuBar: false)
+        XCTAssertFalse(panes.contains { $0.intersects(monitor.frame.insetBy(dx: 1, dy: 1)) })
+    }
 }

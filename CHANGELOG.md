@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.14.0
+- **macOS Focus filter.** In System Settings → Focus → (Work, Reading, Do Not Disturb…) → Focus Filters, add PixelFocus: the screen blacks out when that Focus starts and comes back when it ends (unless you had PixelFocus on already). Optionally light only the playing video.
+- **Shortcuts and Siri.** Actions for Turn On / Off / Toggle, Focus on Video, Start / End Deep Focus, Get Status and Get Energy Saved, plus ready-made phrases ("Turn on PixelFocus", "How much energy did PixelFocus save").
+- **Video automation follows picture-in-picture.** When an automatically focused video goes into PiP, PixelFocus follows the window you work in (the PiP stays lit, the browser goes dark), and goes back to the player when the PiP closes.
+- **Battery automation can wait for a low charge**: "Start at 40% battery or less" (or any level from 10 to 90%), instead of only "as soon as I unplug".
+- **Black out only the built-in display** (Settings → Blackout): external monitors stay normal, since they don't run on the battery.
+- **Savings chart**: energy saved per day for the last 30 days in Settings → Power savings, with the exact value on hover.
+- **Deep Focus leaves Wi-Fi on by default.** Turning it off stops music streaming, calls and syncing, so it's now an explicit choice, with a warning when on.
+- Tests: 148 unit tests.
+
 ## 1.13.2
 - **Picture-in-picture also appears over a cropped area.** A fixed crop used to do no checking at all, so a PiP opened later stayed black until your next click. It now checks every 3 s (one cheap window lookup; nothing is redrawn unless a PiP appeared or closed). Measured: PiP lit 3.3 s after opening with no clicks; 0.05% CPU in crop mode.
 - System picture-in-picture (Safari, TV, QuickTime) verified live: it's a PIPAgent window on layer 19, now covered by a test.

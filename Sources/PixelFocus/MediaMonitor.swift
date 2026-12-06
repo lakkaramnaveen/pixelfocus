@@ -25,6 +25,7 @@ final class MediaMonitor {
         } else if !active {
             timer?.invalidate(); timer = nil
             lastPID = nil
+            lastInPiP = false
         }
     }
 
@@ -41,10 +42,16 @@ final class MediaMonitor {
         return apps.first { $0 == front } ?? apps.min { $0.processIdentifier < $1.processIdentifier }
     }
 
+    /// Set by the app: whether the given playing app's video is in picture-in-picture.
+    var isInPiP: ((Int32) -> Bool)?
+    private var lastInPiP = false
+
     private func poll() {
         let pid = videoApp()?.processIdentifier
-        if pid != lastPID {
+        let inPiP = pid.map { isInPiP?($0) ?? false } ?? false
+        if pid != lastPID || inPiP != lastInPiP {
             lastPID = pid
+            lastInPiP = inPiP
             onChange?()
         }
     }

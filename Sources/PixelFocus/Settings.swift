@@ -56,7 +56,12 @@ final class Settings: ObservableObject {
     @Published var enableOnLaunch: Bool   { didSet { d.set(enableOnLaunch, forKey: "enableOnLaunch") } }
     @Published var hasOnboarded: Bool     { didSet { d.set(hasOnboarded, forKey: "hasOnboarded") } }
     @Published var keepMenuBar: Bool      { didSet { d.set(keepMenuBar, forKey: "keepMenuBar") } }
+    /// Black out only the laptop's own display; external monitors stay normal.
+    @Published var builtInOnly: Bool      { didSet { d.set(builtInOnly, forKey: "builtInOnly") } }
     @Published var autoOnBattery: Bool    { didSet { d.set(autoOnBattery, forKey: "autoOnBattery") } }
+    /// Battery automation waits for this charge level (0 = as soon as you unplug; else 10…90).
+    @Published var autoOnBatteryBelow: Int { didSet { d.set(autoOnBatteryBelow, forKey: "autoOnBatteryBelow") } }
+    static let batteryThresholds = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90]
     @Published var autoVideo: AutoVideoMode { didSet { d.set(autoVideo.rawValue, forKey: "autoVideo") } }
     /// Light only the video player (not the whole window) when focusing on a video.
     /// Needs Accessibility permission; without it we fall back to the whole window.
@@ -86,8 +91,8 @@ final class Settings: ObservableObject {
         d.register(defaults: [
             "opacity": 1.0, "padding": 0.0, "blockClicks": true, "doubleClickExit": true,
             "showHints": true, "enableOnLaunch": false, "hasOnboarded": false,
-            "keepMenuBar": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
-            "videoOnly": true, "roundCorners": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": true, "autoCheckUpdates": true,
+            "keepMenuBar": false, "builtInOnly": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
+            "videoOnly": true, "roundCorners": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": false, "autoCheckUpdates": true,
         ])
         // Validate numbers read back from disk: a hand-edited or corrupted value (NaN, 0, 1e30, -5)
         // must not reach the mask's alpha, the hole's padding, or an Int() conversion.
@@ -99,7 +104,10 @@ final class Settings: ObservableObject {
         enableOnLaunch = d.bool(forKey: "enableOnLaunch")
         hasOnboarded = d.bool(forKey: "hasOnboarded")
         keepMenuBar = d.bool(forKey: "keepMenuBar")
+        builtInOnly = d.bool(forKey: "builtInOnly")
         autoOnBattery = d.bool(forKey: "autoOnBattery")
+        let below = d.integer(forKey: "autoOnBatteryBelow")
+        autoOnBatteryBelow = Self.batteryThresholds.contains(below) ? below : 0
         autoVideo = AutoVideoMode(rawValue: d.string(forKey: "autoVideo") ?? "") ?? .onBattery
         videoOnly = d.bool(forKey: "videoOnly")
         roundCorners = d.bool(forKey: "roundCorners")
@@ -134,7 +142,7 @@ final class Settings: ObservableObject {
 
     func resetAll() {
         opacity = 1; padding = 0; blockClicks = true; doubleClickExit = true
-        showHints = true; enableOnLaunch = false; keepMenuBar = false; autoOnBattery = false
+        showHints = true; enableOnLaunch = false; keepMenuBar = false; builtInOnly = false; autoOnBattery = false; autoOnBatteryBelow = 0
         autoVideo = .onBattery; videoOnly = true; roundCorners = true; autoCheckUpdates = true
         resetHotKeys()
     }

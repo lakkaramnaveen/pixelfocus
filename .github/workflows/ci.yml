@@ -22,6 +22,12 @@ jobs:
       NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
     steps:
       - uses: actions/checkout@v7
+      - name: Use the newest Xcode
+        # Swift 6.2+ (Xcode 26+) is needed for the App Intents metadata (Shortcuts, Focus filter).
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          if [[ -n "$X" ]]; then sudo xcode-select -s "$X"; fi
+          xcodebuild -version | head -1; swift --version 2>&1 | head -1
       - name: Import Developer ID certificate
         if: env.DEVELOPER_ID_P12 != ''
         run: |
@@ -44,7 +50,11 @@ jobs:
       - name: Test under Thread Sanitizer
         run: swift test --sanitize=thread
       - name: Build universal app
-        run: UNIVERSAL=1 ./build.sh
+        run: |
+          UNIVERSAL=1 ./build.sh
+          # Releases must carry the Shortcuts / Focus-filter metadata.
+          test -f build/PixelFocus.app/Contents/Resources/Metadata.appintents/extract.actionsdata \
+            || { echo "::error::App Intents metadata missing (needs Swift 6.2+ / Xcode 26+)"; exit 1; }
       - name: End-to-end smoke test
         run: scripts/smoke-test.sh
       - name: Notarize

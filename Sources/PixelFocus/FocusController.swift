@@ -149,6 +149,13 @@ final class FocusController {
         WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
     }
 
+    /// Whether the video `pid` is playing is shown in picture-in-picture right now.
+    func isPlayingInPiP(_ pid: Int32) -> Bool {
+        let agents = Set(NSRunningApplication.runningApplications(withBundleIdentifier: PictureInPicture.systemAgent)
+            .map(\.processIdentifier))
+        return PictureInPicture.isPlayingInPiP(videoPID: pid, pipWindows: source.pictureInPictureWindows(), agentPIDs: agents)
+    }
+
     func windowInfo(id: UInt32) -> WindowInfo? {
         source.onScreenWindows().first { $0.id == id }
     }
@@ -206,7 +213,7 @@ final class FocusController {
             holes = result.holes
             needsApply = false
             lastChange = now
-            let screens = ScreenInfo.current
+            let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly)
             let keepMenuBar = settings.keepMenuBar || forceMenuBar
             let rects = MaskLayout.rects(screens: screens, holes: holes.map(\.rect), keepMenuBar: keepMenuBar)
             // Round corners only for areas that are whole windows (not crops or video players).

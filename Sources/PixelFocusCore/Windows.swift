@@ -49,6 +49,13 @@ public enum PictureInPicture {
     /// Landscape 21:9 down to portrait 9:16 (vertical videos, Shorts).
     public static let aspectRange: ClosedRange<CGFloat> = 0.5...2.6
 
+    /// Whether the video playing in `videoPID` is shown in picture-in-picture: one of that app's
+    /// own PiP windows, or a system (PIPAgent) one, which can't be traced to an app but in
+    /// practice belongs to whatever is playing.
+    public static func isPlayingInPiP(videoPID: Int32, pipWindows: [WindowInfo], agentPIDs: Set<Int32>) -> Bool {
+        pipWindows.contains { $0.pid == videoPID || agentPIDs.contains($0.pid) }
+    }
+
     public static func isPiP(layer: Int, bundleID: String?, title: String?, frame: CGRect, alpha: Double) -> Bool {
         guard layers.contains(layer), alpha >= 0.05,
               frame.width >= minSize.width, frame.height >= minSize.height,
