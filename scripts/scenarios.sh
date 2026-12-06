@@ -177,7 +177,8 @@ check "crash restart keeps the end time" "on (follow) · 50 min left" "$(st)"
 "$BIN" toggle >/dev/null; sleep 0.5;   check "toggle off ends the session" "off" "$(st)"
 "$BIN" on >/dev/null; sleep 0.5;       check "next on is untimed"        "on (follow)" "$(st)"
 "$BIN" off >/dev/null; sleep 0.5
-"$BIN" on 1 >/dev/null; sleep 0.7;     check "on 1"                      "on (follow) · 1 min left" "$(st)"
+# Under a minute left reads "< 1 min" (same format as Deep Focus).
+"$BIN" on 1 >/dev/null; sleep 0.7;     check "on 1"                      "on (follow) · < 1 min left" "$(st)"
 for _ in $(seq 1 70); do [[ "$(st)" == off ]] && break; sleep 1; done
 check "turns itself off when time is up" "off" "$(st)"
 check "no session record once done" "no" "$(defaults read $D focusSession >/dev/null 2>&1 && echo yes || echo no)"
