@@ -16,7 +16,7 @@ struct SavingsChart: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Saved per day, last 30 days").font(.callout)
                 Spacer()
@@ -29,6 +29,8 @@ struct SavingsChart: View {
             }
             chart.frame(height: 110)
         }
+        .padding(.top, 10)
+        .padding(.bottom, 4)
         .accessibilityElement(children: .contain)
     }
 
