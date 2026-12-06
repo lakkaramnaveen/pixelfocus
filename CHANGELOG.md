@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **Timed focus.** `pixelfocus on 25` (or `on 1h`, `pixelfocus://on?value=25`, the menu's *Turn On For ▸ 25 / 50 / 90 min*, or the Shortcuts action *Turn On PixelFocus for a While*) blacks out the screen and turns it back off when the time is up. While on, *Turn Off In ▸* sets an end time, and `pixelfocus status` shows the time left ("on (follow) · 12 min left"). Turning focus off yourself ends the session; time asleep counts, and a crash restart keeps the same end time (a session that ran out meanwhile stays off). During Deep Focus, Deep Focus decides when focus ends.
+- Tests: 162 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
+
 ## 1.14.0
 - **macOS Focus filter.** In System Settings → Focus → (Work, Reading, Do Not Disturb…) → Focus Filters, add PixelFocus: the screen blacks out when that Focus starts and comes back when it ends (unless you had PixelFocus on already). Optionally light only the playing video.
 - **Shortcuts and Siri.** Actions for Turn On / Off / Toggle, Focus on Video, Start / End Deep Focus, Get Status and Get Energy Saved, plus ready-made phrases ("Turn on PixelFocus", "How much energy did PixelFocus save").

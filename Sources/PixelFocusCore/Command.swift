@@ -5,6 +5,8 @@ import Foundation
 /// Stream Deck…) and the wire format between the CLI and the running app.
 public enum Command: Equatable {
     case on, off, toggle, pin, follow, crop, video, add, settings, status, doctor, savings, measure, quit, uninstall
+    /// Turn on, and back off after this many minutes (1…720). `pixelfocus on 25`
+    case onFor(minutes: Int)
     /// Blackout opacity, 0.5…1.0.
     case darkness(Double)
     /// Video automation mode.
@@ -61,7 +63,14 @@ public enum Command: Equatable {
 
     private init?(name: String, value: String?) {
         switch name {
-        case "on": self = .on
+        case "on":
+            // `on` alone, or a timed session: `on 25`, `on 1h`, `pixelfocus://on?value=25`.
+            if let v = value, !v.isEmpty {
+                guard let m = FocusTimer.parseMinutes(v) else { return nil }
+                self = .onFor(minutes: m)
+            } else {
+                self = .on
+            }
         case "off": self = .off
         case "toggle": self = .toggle
         case "pin": self = .pin
@@ -139,6 +148,7 @@ public enum Command: Equatable {
     /// Single-string form sent over the distributed notification.
     public var wireValue: String {
         switch self {
+        case .onFor(let m): return "on:\(m)"
         case .darkness(let d): return "darkness:\(d)"
         case .autoVideo(let m): return "auto-video:\(m.rawValue)"
         case .deepFocus(let m): return m.map { "deep-focus:\($0)" } ?? "deep-focus:start"

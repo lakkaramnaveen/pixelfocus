@@ -81,6 +81,14 @@ open -g -a "$APP" "pixelfocus://on"; sleep 1
 check "URL scheme on"      "on (follow)"    "$("$BIN" status)"
 "$BIN" off >/dev/null; sleep 0.5
 
+# Timed focus: on <minutes> shows the time left; any off ends it.
+"$BIN" on 25 >/dev/null; sleep 0.7
+check "on 25 (timed)"      "on (follow) · 25 min left" "$("$BIN" status)"
+"$BIN" off >/dev/null; sleep 0.5; "$BIN" on >/dev/null; sleep 0.5
+check "off ends the timer" "on (follow)"    "$("$BIN" status)"
+check "on 0 rejected (exit 2)" "2"          "$("$BIN" on 0 >/dev/null 2>&1; echo $?)"
+"$BIN" off >/dev/null; sleep 0.5
+
 # Deep Focus (Wi-Fi left alone): blocks turning off, ends cleanly, restores the previous state.
 defaults write com.pixelfocus.app deepFocusWiFiOff -bool false
 "$BIN" deep-focus 5 >/dev/null; sleep 1

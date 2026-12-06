@@ -104,6 +104,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(remoteCommand(_:)), name: Notify.name, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(frontAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        // Timers don't count time asleep; a timed session must end on wake if it ran out meanwhile.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(checkFocusTimer), name: NSWorkspace.didWakeNotification, object: nil)
 
         power.onChange = { [weak self] _ in
             self?.updateMediaPolling()
@@ -249,13 +252,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rememberTarget()
         if case .video = focus.mode {} else { ruleVideoActive = false }
         applyAppRule()
+        if !focus.isEnabled, focusTimer != nil { cancelFocusTimer() }   // any "off" ends a timed session
         saveSession()
+    }
+
+    // MARK: - Timed focus
+
+    /// The running timed session (`pixelfocus on 25`), if any.
+    private(set) var focusTimer: FocusTimer?
+    private var focusTimerFire: Timer?
+
+    /// Turns focus on for `minutes`, then off. Called again while on, it sets a new end time.
+    func startFocusTimer(minutes: Int) {
+        if deepFocus.isActive { showDeepFocusRemaining(); return }   // Deep Focus decides when it ends
+        let timer = FocusTimer(minutes: minutes, from: Date())
+        focusTimer = timer
+        // Always the user path, even when already on: if automation turned focus on (a video),
+        // this makes it the user's session, so automation won't switch it off before the time is up.
+        userSetEnabled(true)
+        saveSession()
+        scheduleFocusTimer()
+        menu.refresh()
+        hint("Focus on for \(DeepFocusSession.format(timer.remaining(at: Date()))) · \(settings.key(.toggle).display) to stop early")
+    }
+
+    @objc func startTimedFocusFromMenu(_ sender: NSMenuItem) { startFocusTimer(minutes: sender.tag) }
+
+    private func scheduleFocusTimer() {
+        focusTimerFire?.invalidate()
+        focusTimerFire = nil
+        guard let timer = focusTimer else { return }
+        let t = Timer(fire: timer.endsAt, interval: 0, repeats: false) { [weak self] _ in self?.checkFocusTimer() }
+        t.tolerance = 1
+        RunLoop.main.add(t, forMode: .common)
+        focusTimerFire = t
+    }
+
+    private func cancelFocusTimer() {
+        focusTimer = nil
+        focusTimerFire?.invalidate()
+        focusTimerFire = nil
+    }
+
+    /// Ends the session if its time is up; otherwise re-arms (after sleep the old timer is late).
+    @objc private func checkFocusTimer() {
+        guard let timer = focusTimer else { return }
+        guard timer.isExpired(at: Date()) else { scheduleFocusTimer(); return }
+        cancelFocusTimer()
+        guard focus.isEnabled, !deepFocus.isActive else { saveSession(); return }
+        userSetEnabled(false)
+        hint("Focus session done")
     }
 
     // MARK: - Crash recovery
 
     private static let sessionKey = "focusSession"
     private var savedSessionMode: FocusMode??
+    private var savedTimerEnd: Date?
 
     /// Keeps a record of what's lit so a crash restart can put it back (see `FocusSessionRecord`).
     /// Writes only on real changes: a video's player rect moves while scrolling, so it's stored
@@ -267,10 +320,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if preserveSessionOnExit { return }
         var mode: FocusMode? = focus.isEnabled ? focus.mode : nil
         if case .video(let id, _)? = mode { mode = .video(window: id, rect: nil) }
-        guard savedSessionMode != .some(mode) else { return }
+        let timerEnd = mode == nil ? nil : focusTimer?.endsAt
+        guard savedSessionMode != .some(mode) || savedTimerEnd != timerEnd else { return }
         savedSessionMode = .some(mode)
+        savedTimerEnd = timerEnd
         let d = UserDefaults.standard
-        if let mode, let data = FocusSessionRecord(mode: mode).encoded() {
+        if let mode, let data = FocusSessionRecord(mode: mode, timerEndsAt: timerEnd).encoded() {
             d.set(data, forKey: Self.sessionKey)
         } else {
             d.removeObject(forKey: Self.sessionKey)
@@ -290,8 +345,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rec.restoredAt = Date()
         d.set(rec.encoded(), forKey: Self.sessionKey)
         savedSessionMode = .some(rec.mode)
+        savedTimerEnd = rec.timerEndsAt
+        focusTimer = rec.timerEndsAt.map(FocusTimer.init(endsAt:))   // shouldRestore checked it's still running
         automation.userSetEnabled(true, onBattery: power.onBattery)
         focus.setMode(rec.mode)
+        scheduleFocusTimer()
         if case .video = rec.mode { rescanVideo(fullScan: true) }
         hint("PixelFocus restarted · focus restored")
         return true
@@ -418,18 +476,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
+    /// "on (follow)", plus "· 12 min left" for a timed session or "· deep focus, 20 min" during Deep Focus.
+    var focusStatusLine: String {
+        var status = focus.statusDescription
+        if deepFocus.isActive { status += " · deep focus, \(deepFocus.remainingText ?? "")" }
+        else if focus.isEnabled, let t = focusTimer { status += " · \(t.remainingText(at: Date()))" }
+        return status
+    }
+
     /// Answers for the query commands (status, doctor, savings); nil for actions.
     private func queryText(_ command: Command) -> String? {
         switch command {
         case .status:
-            var status = focus.statusDescription
-            if deepFocus.isActive { status += " · deep focus, \(deepFocus.remainingText ?? "")" }
-            return status
+            return focusStatusLine
         case .doctor:
             var r = DoctorReport.basic(running: true)
             r.accessibilityAllowed = VideoLocator.isTrusted
             r.underLoginAgent = LoginItem.isRunningUnderAgent
-            r.focus = focus.statusDescription + (deepFocus.isActive ? " · deep focus, \(deepFocus.remainingText ?? "")" : "")
+            r.focus = focusStatusLine
             r.displays = NSScreen.screens.count
             r.shortcutConflicts = shortcutConflicts.map { "\(settings.key($0).display) (\($0.title))" }
             r.savingsCalibrated = PowerMeter.hasBattery ? meter.isCalibrated : nil
@@ -459,6 +523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handle(_ command: Command) {
         switch command {
         case .on: userSetEnabled(true)
+        case .onFor(let minutes): startFocusTimer(minutes: minutes)
         case .off: userSetEnabled(false)
         case .toggle: toggle()
         case .pin: if case .pin = focus.mode, focus.isEnabled {} else { togglePin() }

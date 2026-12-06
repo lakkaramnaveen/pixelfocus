@@ -10,15 +10,23 @@ public struct FocusSessionRecord: Codable, Equatable {
     /// When this record was last restored. If the app crashes again soon after restoring, the
     /// next launch skips the restore so a session that triggers a crash can't cause a crash loop.
     public var restoredAt: Date?
+    /// When a timed session (`pixelfocus on 25`) turns focus off; nil = until turned off.
+    /// Optional, so records written before timers existed still decode.
+    public var timerEndsAt: Date?
 
-    public init(mode: FocusMode, restoredAt: Date? = nil) {
-        self.mode = mode; self.restoredAt = restoredAt
+    public init(mode: FocusMode, restoredAt: Date? = nil, timerEndsAt: Date? = nil) {
+        self.mode = mode; self.restoredAt = restoredAt; self.timerEndsAt = timerEndsAt
     }
 
     /// A restore that crashes again within this window is not retried.
     public static let crashLoopWindow: TimeInterval = 60
 
     public func shouldRestore(now: Date) -> Bool {
+        // A timed session that ran out while the app was down is over: focus would be off by now.
+        if let end = timerEndsAt {
+            let timer = FocusTimer(endsAt: end)
+            guard timer.isPlausible(at: now), !timer.isExpired(at: now) else { return false }
+        }
         guard let last = restoredAt else { return true }
         return now.timeIntervalSince(last) > Self.crashLoopWindow
     }

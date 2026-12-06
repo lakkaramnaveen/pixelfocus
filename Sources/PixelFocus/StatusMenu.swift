@@ -60,6 +60,25 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
     }
 
+    /// "Turn On For ▸ 25 / 50 / 90 min" when off; "Turn Off In ▸ …" while on (shows the time left
+    /// when a timed session is running; picking a length sets a new end time).
+    private func timerItem(app: AppDelegate, on: Bool) -> NSMenuItem {
+        var title = on ? "Turn Off In" : "Turn On For"
+        if on, let t = app.focusTimer { title += " · \(t.remainingText(at: Date()))" }
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for m in FocusTimer.presetMinutes {
+            let i = NSMenuItem(title: DeepFocusSession.format(TimeInterval(m * 60)),
+                               action: #selector(AppDelegate.startTimedFocusFromMenu(_:)), keyEquivalent: "")
+            i.target = app
+            i.tag = m
+            sub.addItem(i)
+        }
+        parent.submenu = sub
+        parent.toolTip = "Focus mode turns itself off when the time is up. Also: pixelfocus on 25"
+        return parent
+    }
+
     private func rebuild(_ menu: NSMenu) {
         guard let app else { return }
         let s = Settings.shared
@@ -68,6 +87,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.removeAllItems()
 
         menu.addItem(item(on ? "Turn Off Focus Mode" : "Turn On Focus Mode", #selector(AppDelegate.toggle), s.key(.toggle)))
+        if !app.deepFocus.isActive { menu.addItem(timerItem(app: app, on: on)) }
         menu.addItem(.separator())
 
         var isPin = false, isCrop = false, isVideo = false, isMulti = false
