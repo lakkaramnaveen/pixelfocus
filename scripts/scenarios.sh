@@ -19,6 +19,17 @@ check() {  # check <name> <expected> <actual>
 }
 section() { echo; echo "$1"; }
 st() { "$BIN" status 2>/dev/null; }
+# Pin / add act on the window in front. Bring the terminal running this script to the front so
+# those checks don't depend on what the person at the Mac is doing (desktop, a panel, another app).
+front_terminal() {
+  local app
+  case "${TERM_PROGRAM:-}" in
+    Apple_Terminal) app=Terminal ;; iTerm.app) app=iTerm ;; WezTerm) app=WezTerm ;; ghostty) app=Ghostty ;;
+    vscode) app="Visual Studio Code" ;; *) return 0 ;;
+  esac
+  osascript -e "tell application \"$app\" to activate" >/dev/null 2>&1 || true
+  sleep 0.5
+}
 alive() { pgrep -x PixelFocus >/dev/null && echo yes || echo no; }
 wait_running() { for _ in $(seq 1 40); do [[ "$(st)" != "not running" && "$(st)" != unknown* ]] && return; sleep 0.25; done; }
 wait_stopped() { for _ in $(seq 1 40); do pgrep -x PixelFocus >/dev/null || return; sleep 0.25; done; pkill -x PixelFocus; sleep 0.5; }
@@ -89,6 +100,7 @@ check "doctor works while stopped" "yes" "$("$BIN" doctor | grep -q '^Running *n
 
 # ---------------------------------------------------------------------------------------------
 section "2. Launch with a command, modes"
+front_terminal
 "$BIN" on >/dev/null; wait_running; sleep 1
 check "on launches the app"       "on (follow)" "$(st)"
 [[ "$(pane_count)" -ge 1 ]] && check "black panes shown" ok ok || check "black panes shown" ">=1" "$(pane_count)"
@@ -153,6 +165,7 @@ check "session record cleared"    "no" "$(defaults read $D deepFocusSession >/de
 
 # ---------------------------------------------------------------------------------------------
 section "7. Crash restore and crash-loop guard"
+front_terminal
 "$BIN" pin >/dev/null; sleep 1;        check "pinned before crash" "on (pin)" "$(st)"
 kill -9 "$(pgrep -x PixelFocus)"; wait_stopped
 open -g "$APP"; wait_running; sleep 1
