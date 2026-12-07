@@ -151,9 +151,22 @@ public enum WindowSelector {
         return i.width * i.height >= popupContainment * w.frame.width * w.frame.height
     }
 
+    /// Whether `strip` is a toolbar docked to `window`: a long thin window of the same app with
+    /// the same left edge and width, touching or overlapping it from above or below. Chrome's
+    /// full-screen toolbar (tabs and address bar, 1728×158) is a separate window like that, and
+    /// leaving it out blacked out the top of the screen in full screen. A strip parked elsewhere
+    /// (Chrome keeps one on screen while you're on another desktop) doesn't line up, so it stays out.
+    public static func isDockedToolbar(_ strip: WindowInfo, of window: WindowInfo) -> Bool {
+        let s = strip.frame, f = window.frame
+        guard strip.id != window.id, strip.pid == window.pid, isStrip(s),
+              abs(s.minX - f.minX) < 2, abs(s.width - f.width) < 2 else { return false }
+        return s.minY <= f.maxY + 2 && s.maxY >= f.minY - 2
+    }
+
     /// `window`'s frame extended by same-app popups stacked above it: small ones that overlap it
-    /// (autocomplete lists, sheets) and bigger ones that lie inside it (`isContainedPopup`).
-    /// Overlapping main-sized windows that stick out are separate windows and are *not* merged.
+    /// (autocomplete lists, sheets) and bigger ones that lie inside it (`isContainedPopup`), and
+    /// by toolbars docked to it (`isDockedToolbar`). Overlapping main-sized windows that stick
+    /// out are separate windows and are *not* merged.
     public static func attachedFrame(of window: WindowInfo, in windows: [WindowInfo]) -> CGRect {
         guard let idx = windows.firstIndex(where: { $0.id == window.id }) else { return window.frame }
         var frame = window.frame
@@ -161,6 +174,7 @@ public enum WindowSelector {
             let small = !isMainSized(w.frame) && w.frame.intersects(window.frame)
             if small || isContainedPopup(w, of: window) { frame = frame.union(w.frame) }
         }
+        for w in windows where isDockedToolbar(w, of: window) { frame = frame.union(w.frame) }
         return frame
     }
 
