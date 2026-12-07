@@ -100,3 +100,19 @@ public struct CornerPatch: Equatable {
     public var corner: Corner
     public init(rect: CGRect, corner: Corner) { self.rect = rect; self.corner = corner }
 }
+
+/// When the black panes may slide to their new places instead of jumping.
+public enum MaskTransition {
+    /// Each pane must stay on its display and overlap where it was: then sliding keeps the
+    /// screen covered all the way. A pane changing role (the strip above the window becoming the
+    /// one below it) or moving to another display would sweep across the screen and leave gaps.
+    public static func canSlide(from old: [CGRect], to new: [CGRect], screens: [CGRect]) -> Bool {
+        guard old.count == new.count, !old.isEmpty else { return false }
+        func screen(_ r: CGRect) -> Int? {
+            screens.firstIndex { $0.contains(CGPoint(x: r.midX, y: r.midY)) }
+        }
+        return zip(old, new).allSatisfy { a, b in
+            a == b || (a.intersects(b) && screen(a) != nil && screen(a) == screen(b))
+        }
+    }
+}
