@@ -58,11 +58,17 @@ enum LoginItem {
             } catch {
                 return error.localizedDescription
             }
+            // Running as the agent's job: it's loaded already, and reloading it would kill us.
+            if isRunningUnderAgent { return nil }
             launchctl("bootout", "\(domain)/\(agentLabel)")   // reload if it was already loaded
             // Loading runs it now (RunAtLoad); that instance steps aside while this one is running.
             return launchctl("bootstrap", domain, plistURL.path) == 0 ? nil : "launchctl couldn't load the login agent"
         } else {
-            launchctl("bootout", "\(domain)/\(agentLabel)")
+            // `bootout` stops the job's process, and when this app was started by the agent
+            // (after login, or handed over from Finder), that process is us: it would die on the
+            // spot, mid-Deep Focus included. Removing the plist is enough for the next login; the
+            // job unloads at logout, and a normal quit (exit 0) isn't restarted meanwhile.
+            if !isRunningUnderAgent { launchctl("bootout", "\(domain)/\(agentLabel)") }
             try? FileManager.default.removeItem(at: plistURL)
             return nil
         }

@@ -22,6 +22,7 @@
 - **Crop picker with several displays:** moving the pointer to another display no longer leaves the previous window's highlight behind, so two windows never look picked at once.
 - **The installer quits a running PixelFocus cleanly wherever it's installed.** It used the copy in the install folder to ask the app to quit; when there was none (first install, or the app running from ~/Applications), it force-killed the app instead. It now asks through the new build.
 - **Shortcut recorder catches every clash.** It compared shortcuts by their label too, which depends on the keyboard layout, so the same key under another layout slipped through, and PixelFocus then blamed "another app" for the shortcut it couldn't register. Only the key and modifiers are compared now.
+- **Turning off Open at Login no longer kills PixelFocus.** When the login agent had started the app (after login, or after opening it from Finder), unticking *Open at Login* (Settings, menu or `pixelfocus login off`) unloaded the agent, and launchd stopped the app on the spot, without cleaning up: mid-Deep Focus, Wi-Fi could stay off. It now only removes the login item for the next login, and the app keeps running.
 - Tests: 205 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
 
 ## 1.14.0
