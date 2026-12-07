@@ -107,6 +107,8 @@ struct SettingsView: View {
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
                 Toggle("Turn on focus mode when PixelFocus starts", isOn: $settings.enableOnLaunch)
                 Toggle("Show on-screen hints", isOn: $settings.showHints)
+                Toggle("Suggest a break after 50 minutes of focus", isOn: $settings.breakReminder)
+                    .help("One gentle hint after 50 minutes without a pause. Walking away for 5 minutes counts as a break.")
                 Toggle("Check for updates automatically", isOn: $settings.autoCheckUpdates)
                     .help("About once a day, asks GitHub for the latest release. Nothing about you is sent.")
             }

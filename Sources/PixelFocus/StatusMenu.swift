@@ -88,7 +88,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(item(on ? "Turn Off Focus Mode" : "Turn On Focus Mode", #selector(AppDelegate.toggle), s.key(.toggle)))
         if !app.deepFocus.isActive { menu.addItem(timerItem(app: app, on: on)) }
-        let stats = focus.liveStats
+        let stats = focus.tracker.liveStats
         let now = Date()
         if !stats.days.isEmpty || on {
             let line = NSMenuItem(title: stats.summary(now: now), action: nil, keyEquivalent: "")

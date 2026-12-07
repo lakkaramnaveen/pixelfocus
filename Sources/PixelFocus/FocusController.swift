@@ -45,14 +45,8 @@ final class FocusController {
     /// Last mouse drag (moving or resizing a window): the hole must stick to it, not slide.
     private var lastDrag: TimeInterval?
 
-    /// Focus time per day; the session in progress is added when focus turns off.
-    private(set) var stats: FocusStats = {
-        UserDefaults.standard.data(forKey: "focusStats").flatMap { try? JSONDecoder().decode(FocusStats.self, from: $0) }
-            ?? FocusStats()
-    }()
-    private var enabledSince: Date?
-    /// Stats including the session still running (for the menu).
-    var liveStats: FocusStats { stats.including(sessionFrom: enabledSince, now: Date()) }
+    /// Focus time, idle detection and break reminders.
+    let tracker = FocusTracker()
 
     /// What's lit right now (one area, or several in multi mode).
     private var holes: [Hole] = []
@@ -108,12 +102,11 @@ final class FocusController {
         // A fresh on/off always starts unsuspended, so an interrupted crop or power
         // measurement can never leave the mask stuck hidden.
         suspended = false
+        tracker.focusChanged(on: on)
         if on {
-            enabledSince = Date()
             installMouseMonitor()
             invalidate()
         } else {
-            recordSession()
             timer?.invalidate(); timer = nil
             removeMouseMonitor()
             dock.remove()
@@ -124,14 +117,6 @@ final class FocusController {
             appliedRects = []
         }
         onStateChange?()
-    }
-
-    /// Adds the session since `enabledSince` to the stats and saves them.
-    private func recordSession() {
-        guard let start = enabledSince else { return }
-        enabledSince = nil
-        stats.record(from: start, to: Date())
-        UserDefaults.standard.set(try? JSONEncoder().encode(stats), forKey: "focusStats")
     }
 
     /// Whether changes may be animated: the setting is on and Reduce Motion is off.
@@ -329,11 +314,10 @@ final class FocusController {
     /// configuration may have changed in between (lid closed, monitor unplugged).
     private func setDisplaysAsleep(_ asleep: Bool) {
         displaysAsleep = asleep
+        tracker.displaysSleep(asleep)
         if asleep {
             timer?.invalidate(); timer = nil
-            recordSession()   // a sleeping display isn't focus time; this also saves it so far
         } else {
-            if isEnabled, enabledSince == nil { enabledSince = Date() }
             mask.reset()
             invalidate()
         }

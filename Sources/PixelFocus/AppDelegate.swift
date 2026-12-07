@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu = StatusMenu(app: self)
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }
+        wireFocusTracker()
         // Deep Focus: a blocked app's picture-in-picture video must not stay lit. System PiP
         // (PIPAgent) can't be traced to its app, so it's dark during a session.
         focus.allowsPictureInPicture = { [weak self] w in
@@ -91,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] in
                 guard let self else { return }
                 self.focus.invalidate()
+                self.focus.tracker.breakReminders = self.settings.breakReminder
                 self.applyAppRule()
                 self.menu.refresh()
                 self.automation.videoMode = self.settings.autoVideo
@@ -156,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ note: Notification) {
+        isTerminating = true
         deepFocus.end()   // restores Wi-Fi; a crash instead is recovered on next launch
         focus.setEnabled(false)
         HotKeyCenter.shared.unregisterAll()
@@ -476,6 +479,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
+    /// Focus stats: session summary when focus turns off, break reminder, video counts as focus.
+    private func wireFocusTracker() {
+        let t = focus.tracker
+        t.breakReminders = settings.breakReminder
+        t.isWatchingVideo = { [weak self] in self?.media.videoApp() != nil }
+        t.onBreakSuggested = { [weak self] minutes in
+            self?.hint("\(minutes) min of focus · time for a short break", duration: 6)
+        }
+        t.onSessionEnded = { [weak self] seconds in
+            guard let self, seconds >= 5 * 60, !self.isTerminating else { return }
+            let streak = t.liveStats.streak(asOf: Date())
+            self.hint("Focused \(FocusStats.format(seconds))" + (streak > 0 ? " · \(streak)-day streak" : ""), duration: 4)
+        }
+    }
+
     /// "on (follow)", plus "· 12 min left" for a timed session or "· deep focus, 20 min" during Deep Focus.
     var focusStatusLine: String {
         var status = focus.statusDescription
@@ -489,6 +507,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch command {
         case .status:
             return focusStatusLine
+        case .stats:
+            return focus.tracker.liveStats.reportLines(now: Date()).joined(separator: "\n")
         case .doctor:
             var r = DoctorReport.basic(running: true)
             r.accessibilityAllowed = VideoLocator.isTrusted
@@ -564,7 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if install { installUpdateNow() } else { checkForUpdates() }
         case .darkness(let d): settings.opacity = d
         case .autoVideo(let m): settings.autoVideo = m
-        case .status, .doctor, .savings:
+        case .status, .doctor, .savings, .stats:
             DistributedNotificationCenter.default().postNotificationName(
                 Notify.reply, object: queryText(command), userInfo: nil, deliverImmediately: true)
         case .quit: quit()
@@ -1036,6 +1056,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.menu.refresh()
         })
     }
+
+    /// Quitting turns focus off; that's not the moment for a session summary.
+    private var isTerminating = false
 
     private func hint(_ s: String, duration: TimeInterval = 2.2) {
         if settings.showHints { HUD.shared.show(s, duration: duration) }

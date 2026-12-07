@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Smarter focus time.** Walking away doesn't count: after 5 minutes without keyboard or mouse input, the time since your last input is dropped (a playing video still counts: watching is focus). Counting resumes when you're back.
+- **Session summary.** Turning focus off after 5 minutes or more shows how long you focused and your streak ("Focused 42 min · 3-day streak").
+- **Break reminder.** After 50 minutes of focus without a pause, one gentle hint suggests a short break. Stepping away for 5 minutes (or turning focus off that long) counts as a break. Settings → General.
+- **`pixelfocus stats`** (also `pixelfocus://stats` and the Shortcuts action *Get Focus Stats*, "How long did I focus with PixelFocus"): today's focus and the time left to the daily goal, your streak and best streak, and the last 7 and 30 days. Works when PixelFocus isn't running too.
 - **Wi-Fi sign-in pages and system prompts are never blacked out.** The Wi-Fi sign-in page (hotels, cafés, airports), Wi-Fi and administrator password prompts, Touch ID, passkey, permission and "downloaded from the Internet" dialogs come from background system helpers that never become the front app, so following focus missed them. They now stay lit in every mode, Deep Focus included.
 - **Browser pop-ups stay lit.** Pop-ups and bubbles that float above normal windows (Chrome's permission and extension bubbles, "always on top" windows) used to be lit only if they looked like a picture-in-picture video. Now every floating window is lit in every mode (in Deep Focus, only the allowed apps' ones). In follow mode, the front app's pop-ups placed beside its window are lit too.
 - **Point at the Dock to see it.** While focus mode is on, moving the pointer to the Dock's edge lights the Dock (auto-hiding or not, at the bottom or on a side); it goes dark again half a second after you move away. Costs nothing until the pointer gets there. Settings → Blackout → *Show the Dock when you point at it*.
@@ -10,7 +14,7 @@
 - **Timed focus.** `pixelfocus on 25` (or `on 1h`, `pixelfocus://on?value=25`, the menu's *Turn On For ▸ 25 / 50 / 90 min*, or the Shortcuts action *Turn On PixelFocus for a While*) blacks out the screen and turns it back off when the time is up. While on, *Turn Off In ▸* sets an end time, and `pixelfocus status` shows the time left ("on (follow) · 12 min left"). Turning focus off yourself ends the session; time asleep counts, and a crash restart keeps the same end time (a session that ran out meanwhile stays off). During Deep Focus, Deep Focus decides when focus ends.
 - **Pop-ups no longer black out the page.** Chrome's address-bar suggestions, extension pop-ups, permission prompts and sign-in pop-ups are big enough to look like windows, so PixelFocus lit only the pop-up and blacked out the page behind it. A smaller window of the same app lying (almost) entirely inside the window below it is now treated as that window's pop-up: both stay lit.
 - Fixes: window-owner lookups are cached (they ran for every window on every refresh, up to 30 times a second while dragging); the black panes slide only when each stays on its display and overlaps where it was (no sweep across screens); Dock sizes read from its preferences are sanity-checked. `scripts/energy.sh` no longer leaves a test copy running behind a Deep Focus dialog.
-- Tests: 188 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
+- Tests: 197 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
 
 ## 1.14.0
 - **macOS Focus filter.** In System Settings → Focus → (Work, Reading, Do Not Disturb…) → Focus Filters, add PixelFocus: the screen blacks out when that Focus starts and comes back when it ends (unless you had PixelFocus on already). Optionally light only the playing video.

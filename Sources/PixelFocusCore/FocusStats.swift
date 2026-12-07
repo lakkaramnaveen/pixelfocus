@@ -72,6 +72,41 @@ public struct FocusStats: Codable, Equatable {
         return n
     }
 
+    /// The longest run of goal days on record.
+    public func bestStreak(calendar: Calendar = .current) -> Int {
+        let goalDays = days.filter { $0.value >= Self.dailyGoal }.keys.sorted()
+        var best = 0, run = 0
+        var previous: Date?
+        for key in goalDays {
+            guard let d = Self.date(key, calendar: calendar) else { continue }
+            if let p = previous, let next = calendar.date(byAdding: .day, value: 1, to: p),
+               calendar.isDate(next, inSameDayAs: d) { run += 1 } else { run = 1 }
+            best = max(best, run)
+            previous = d
+        }
+        return best
+    }
+
+    static func date(_ key: String, calendar: Calendar) -> Date? {
+        let p = key.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
+    }
+
+    /// `pixelfocus stats`: today, streaks, and recent totals.
+    public func reportLines(now: Date, calendar: Calendar = .current) -> [String] {
+        let today = seconds(on: now, calendar: calendar)
+        let goal = today >= Self.dailyGoal ? "goal reached" : "\(Self.format(Self.dailyGoal - today)) to the daily goal"
+        let week = seconds(lastDays: 7, now: now, calendar: calendar)
+        let streak = streak(asOf: now, calendar: calendar)
+        return [
+            "Today:        \(Self.format(today)) (\(goal))",
+            "Streak:       \(streak) day\(streak == 1 ? "" : "s") (best \(max(streak, bestStreak(calendar: calendar))))",
+            "Last 7 days:  \(Self.format(week)) (about \(Self.format(week / 7)) a day)",
+            "Last 30 days: \(Self.format(seconds(lastDays: 30, now: now, calendar: calendar)))",
+        ]
+    }
+
     /// How much is left today to reach the daily goal (0 once reached).
     public func remainingToGoal(now: Date, calendar: Calendar = .current) -> TimeInterval {
         max(0, Self.dailyGoal - seconds(on: now, calendar: calendar))

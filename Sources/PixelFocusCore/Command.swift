@@ -4,7 +4,7 @@ import Foundation
 /// the URL scheme (`pixelfocus://darkness?value=80`, usable from Shortcuts, Raycast, Alfred,
 /// Stream Deck…) and the wire format between the CLI and the running app.
 public enum Command: Equatable {
-    case on, off, toggle, pin, follow, crop, video, add, settings, status, doctor, savings, measure, quit, uninstall
+    case on, off, toggle, pin, follow, crop, video, add, settings, status, doctor, savings, stats, measure, quit, uninstall
     /// Turn on, and back off after this many minutes (1…720). `pixelfocus on 25`
     case onFor(minutes: Int)
     /// Blackout opacity, 0.5…1.0.
@@ -23,7 +23,7 @@ public enum Command: Equatable {
     case appRule(bundleID: String, behavior: AppBehavior?, darkness: Double?)
 
     public static let simpleNames = ["on", "off", "toggle", "pin", "follow", "crop", "video", "add",
-                                     "settings", "status", "doctor", "savings", "measure", "quit", "uninstall"]
+                                     "settings", "status", "doctor", "savings", "stats", "measure", "quit", "uninstall"]
 
     /// Parses CLI-style input: `["on"]`, `["darkness", "80"]`, or the wire form `["darkness:0.8"]`.
     public init?(arguments: [String]) {
@@ -82,6 +82,7 @@ public enum Command: Equatable {
         case "status": self = .status
         case "doctor", "diagnose": self = .doctor
         case "savings", "energy": self = .savings
+        case "stats", "focus-stats", "streak": self = .stats
         case "measure": self = .measure
         case "update", "check-for-updates":
             switch value?.lowercased() {

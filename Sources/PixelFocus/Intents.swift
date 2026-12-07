@@ -108,6 +108,14 @@ struct SavingsIntent: AppIntent {
     }
 }
 
+struct FocusStatsIntent: AppIntent {
+    static var title: LocalizedStringResource = "Get Focus Stats"
+    static var description = IntentDescription("Focus time today, your streak, and the last 7 and 30 days.")
+    @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        .result(value: run(.stats) ?? "unknown")
+    }
+}
+
 /// Ready-made Siri / Spotlight phrases (no setup needed).
 struct PixelFocusShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -121,6 +129,8 @@ struct PixelFocusShortcuts: AppShortcutsProvider {
                     shortTitle: "Focus on Video", systemImageName: "play.rectangle")
         AppShortcut(intent: StartDeepFocusIntent(), phrases: ["Start Deep Focus with \(.applicationName)"],
                     shortTitle: "Deep Focus", systemImageName: "moon")
+        AppShortcut(intent: FocusStatsIntent(), phrases: ["How long did I focus with \(.applicationName)"],
+                    shortTitle: "Focus Stats", systemImageName: "flame")
         AppShortcut(intent: SavingsIntent(), phrases: ["How much energy did \(.applicationName) save"],
                     shortTitle: "Energy Saved", systemImageName: "bolt")
     }
