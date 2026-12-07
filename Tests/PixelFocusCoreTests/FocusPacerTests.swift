@@ -92,6 +92,14 @@ final class FocusPacerTests: XCTestCase {
         XCTAssertEqual(p.unbrokenSince, at(46))
     }
 
+    func testBreakReminderWaitsUntilTheFilmIsOver() {
+        var p = FocusPacer()
+        _ = p.start(at: at(0))
+        XCTAssertEqual(breaks(p.tick(at: at(50), idle: 30 * 60, watching: true)), [])   // watching, no input
+        XCTAssertEqual(breaks(p.tick(at: at(90), idle: 70 * 60, watching: true)), [])
+        XCTAssertEqual(breaks(p.tick(at: at(120), idle: 2, watching: true)), [.suggestBreak(minutes: 120)])   // back
+    }
+
     func testRemindersOff() {
         var p = FocusPacer()
         p.breakAfter = 0

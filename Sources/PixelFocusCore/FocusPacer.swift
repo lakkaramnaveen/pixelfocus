@@ -7,8 +7,9 @@ import Foundation
 /// - Walking away doesn't count: after `idleAfter` without input, the time since your last
 ///   input is dropped, unless a video is playing (watching is focus too). Counting resumes on
 ///   the next input.
-/// - Break reminder: after `breakAfter` of focus with no real pause, one reminder. A pause of
-///   `breakLength` (idle, or focus off) is a break and starts the count again.
+/// - Break reminder: after `breakAfter` of focus with no real pause, one reminder (held back
+///   while you're only watching a video). A pause of `breakLength` (idle, or focus off) is a
+///   break and starts the count again.
 public struct FocusPacer: Equatable {
     public enum Event: Equatable {
         /// Add this stretch to the stats.
@@ -69,7 +70,10 @@ public struct FocusPacer: Equatable {
         } else if idle < activeWithin || watching {
             resume(at: now)
         }
-        if countingSince != nil, breakAfter > 0, !reminded, let u = unbrokenSince, now.timeIntervalSince(u) >= breakAfter {
+        // Not in the middle of a film: the reminder waits until you're back at the keyboard or mouse.
+        let passivelyWatching = watching && idle >= activeWithin
+        if countingSince != nil, breakAfter > 0, !reminded, !passivelyWatching,
+           let u = unbrokenSince, now.timeIntervalSince(u) >= breakAfter {
             reminded = true
             events.append(.suggestBreak(minutes: Int(now.timeIntervalSince(u) / 60)))
         }

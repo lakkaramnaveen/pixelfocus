@@ -484,8 +484,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let t = focus.tracker
         t.breakReminders = settings.breakReminder
         t.isWatchingVideo = { [weak self] in self?.media.videoApp() != nil }
-        t.onBreakSuggested = { [weak self] minutes in
-            self?.hint("\(minutes) min of focus · time for a short break", duration: 6)
+        t.onBreakSuggested = { minutes in
+            // Its own setting: shown even with hints turned off.
+            HUD.shared.show("\(minutes) min of focus · time for a short break", duration: 6)
         }
         t.onSessionEnded = { [weak self] seconds in
             guard let self, seconds >= 5 * 60, !self.isTerminating else { return }
