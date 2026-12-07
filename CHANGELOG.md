@@ -19,6 +19,7 @@
 - **Break reminders don't interrupt films, and aren't silenced by hiding hints.** While you're only watching a video, the reminder waits until you're back at the keyboard or mouse. It has its own setting, so it shows even with on-screen hints turned off.
 - **A timed session's summary is no longer hidden.** When `pixelfocus on 25` ran out, "Focus session done" replaced the session summary at once. It's now one message: "Focus session done · Focused 25 min · daily goal reached · 3-day streak". The summary also says when a session took you past the daily goal.
 - **An interrupted update no longer leaves a hidden copy of the app behind.** Updates unpack into a hidden folder beside the app; if a crash, power loss or force quit interrupted one, that full copy stayed in /Applications for good. Leftovers older than an hour are now removed at launch.
+- **Crop picker with several displays:** moving the pointer to another display no longer leaves the previous window's highlight behind, so two windows never look picked at once.
 - Tests: 204 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
 
 ## 1.14.0
