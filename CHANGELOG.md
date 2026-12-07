@@ -24,7 +24,8 @@
 - **Shortcut recorder catches every clash.** It compared shortcuts by their label too, which depends on the keyboard layout, so the same key under another layout slipped through, and PixelFocus then blamed "another app" for the shortcut it couldn't register. Only the key and modifiers are compared now.
 - **Turning off Open at Login no longer kills PixelFocus.** When the login agent had started the app (after login, or after opening it from Finder), unticking *Open at Login* (Settings, menu or `pixelfocus login off`) unloaded the agent, and launchd stopped the app on the spot, without cleaning up: mid-Deep Focus, Wi-Fi could stay off. It now only removes the login item for the next login, and the app keeps running.
 - **Session lengths are checked inside the app too.** The CLI and links already rejected lengths outside 1–720 minutes, but a Shortcuts variable could pass any number to *Turn On PixelFocus for a While* or *Start Deep Focus* (e.g. a 69-day Deep Focus). The app now refuses those with a hint.
-- Tests: 205 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
+- **A link can't uninstall PixelFocus.** `pixelfocus://uninstall` removed the login item and quit, and any web page can open a `pixelfocus://` link after one click on the browser's prompt. Uninstalling is now only a terminal command (`pixelfocus uninstall`, `./uninstall.sh`).
+- Tests: 206 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
 
 ## 1.14.0
 - **macOS Focus filter.** In System Settings → Focus → (Work, Reading, Do Not Disturb…) → Focus Filters, add PixelFocus: the screen blacks out when that Focus starts and comes back when it ends (unless you had PixelFocus on already). Optionally light only the playing video.

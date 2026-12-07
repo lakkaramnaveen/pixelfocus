@@ -142,6 +142,13 @@ final class FocusStatsReportTests: XCTestCase {
                        "Focused 10 min · 2-day streak")
     }
 
+    func testUninstallIsNotALink() {
+        XCTAssertNil(Command(url: URL(string: "pixelfocus://uninstall")!))
+        XCTAssertNil(Command(url: URL(string: "pixelfocus:uninstall")!))
+        XCTAssertEqual(Command(arguments: ["uninstall"]), .uninstall)   // the CLI keeps it
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://quit")!), .quit)
+    }
+
     func testStatsCommand() {
         XCTAssertEqual(Command(arguments: ["stats"]), .stats)
         XCTAssertEqual(Command(arguments: ["streak"]), .stats)

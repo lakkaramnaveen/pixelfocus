@@ -57,6 +57,9 @@ public enum Command: Equatable {
             URLComponents(string: "x:?" + q)?.queryItems?.first(where: { $0.name == "value" })?.value
         }
         self.init(name: name, value: value)
+        // Any web page can open a link (after one click on the browser's prompt): removing the
+        // login item and quitting stays a terminal command.
+        if self == .uninstall { return nil }
     }
 
     private init?(name: String, value: String?) {
