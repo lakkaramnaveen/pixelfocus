@@ -127,6 +127,21 @@ final class FocusStatsReportTests: XCTestCase {
         ])
     }
 
+    func testSessionSummary() {
+        var s = FocusStats()
+        s.record(from: date(6, 9), to: date(6, 10), calendar: cal)          // yesterday: goal day
+        XCTAssertNil(s.sessionSummary(seconds: 4 * 60, now: date(7, 9, 4), calendar: cal))   // too short
+        s.record(from: date(7, 9), to: date(7, 9, 20), calendar: cal)
+        XCTAssertEqual(s.sessionSummary(seconds: 20 * 60, now: date(7, 9, 20), calendar: cal),
+                       "Focused 20 min · 1-day streak")
+        s.record(from: date(7, 10), to: date(7, 10, 10), calendar: cal)     // crosses 25 min today
+        XCTAssertEqual(s.sessionSummary(seconds: 10 * 60, now: date(7, 10, 10), calendar: cal),
+                       "Focused 10 min · daily goal reached · 2-day streak")
+        s.record(from: date(7, 11), to: date(7, 11, 10), calendar: cal)     // already reached: not again
+        XCTAssertEqual(s.sessionSummary(seconds: 10 * 60, now: date(7, 11, 10), calendar: cal),
+                       "Focused 10 min · 2-day streak")
+    }
+
     func testStatsCommand() {
         XCTAssertEqual(Command(arguments: ["stats"]), .stats)
         XCTAssertEqual(Command(arguments: ["streak"]), .stats)

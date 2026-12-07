@@ -303,8 +303,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard timer.isExpired(at: Date()) else { scheduleFocusTimer(); return }
         cancelFocusTimer()
         guard focus.isEnabled, !deepFocus.isActive else { saveSession(); return }
-        userSetEnabled(false)
-        hint("Focus session done")
+        sessionEndPrefix = "Focus session done"
+        userSetEnabled(false)   // shows the summary, with this prefix
+        sessionEndPrefix = nil
     }
 
     // MARK: - Crash recovery
@@ -489,9 +490,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             HUD.shared.show("\(minutes) min of focus · time for a short break", duration: 6)
         }
         t.onSessionEnded = { [weak self] seconds in
-            guard let self, seconds >= 5 * 60, !self.isTerminating else { return }
-            let streak = t.liveStats.streak(asOf: Date())
-            self.hint("Focused \(FocusStats.format(seconds))" + (streak > 0 ? " · \(streak)-day streak" : ""), duration: 4)
+            guard let self, !self.isTerminating else { return }
+            // One message: a timed session's "done" and the summary would otherwise replace each other.
+            let parts = [self.sessionEndPrefix, t.liveStats.sessionSummary(seconds: seconds, now: Date())].compactMap { $0 }
+            guard !parts.isEmpty else { return }
+            self.hint(parts.joined(separator: " · "), duration: parts.count > 1 || self.sessionEndPrefix == nil ? 4 : 2.2)
         }
     }
 
@@ -1060,6 +1063,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quitting turns focus off; that's not the moment for a session summary.
     private var isTerminating = false
+    /// Put in front of the session summary while a timed session turns focus off.
+    private var sessionEndPrefix: String?
 
     private func hint(_ s: String, duration: TimeInterval = 2.2) {
         if settings.showHints { HUD.shared.show(s, duration: duration) }

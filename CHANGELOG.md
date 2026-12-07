@@ -17,7 +17,8 @@
 - Leaner refresh: one window-server query sorted into every list in a single pass (`WindowSnapshot`), one pass for extra lit windows, dead code removed. `scripts/energy.sh` measures each state after it settles (`SETTLE`, default 10 s), so it reports the steady state rather than the burst after a switch.
 - **Focus time survives a crash.** Focus time is saved every 30 s instead of only when a stretch ends, so a crash, force quit or power loss loses at most half a minute, not the whole session. When the display sleeps, time counts up to your last input, not the wait before the display turned off.
 - **Break reminders don't interrupt films, and aren't silenced by hiding hints.** While you're only watching a video, the reminder waits until you're back at the keyboard or mouse. It has its own setting, so it shows even with on-screen hints turned off.
-- Tests: 203 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
+- **A timed session's summary is no longer hidden.** When `pixelfocus on 25` ran out, "Focus session done" replaced the session summary at once. It's now one message: "Focus session done · Focused 25 min · daily goal reached · 3-day streak". The summary also says when a session took you past the daily goal.
+- Tests: 204 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
 
 ## 1.14.0
 - **macOS Focus filter.** In System Settings → Focus → (Work, Reading, Do Not Disturb…) → Focus Filters, add PixelFocus: the screen blacks out when that Focus starts and comes back when it ends (unless you had PixelFocus on already). Optionally light only the playing video.

@@ -124,6 +124,21 @@ public struct FocusStats: Codable, Equatable {
         return line
     }
 
+    /// Sessions shorter than this get no summary when focus turns off.
+    public static let summaryMinimum: TimeInterval = 5 * 60
+
+    /// Shown when focus turns off: "Focused 42 min · daily goal reached · 3-day streak", or nil
+    /// for a short session. Call it with stats that already include the session.
+    public func sessionSummary(seconds session: TimeInterval, now: Date, calendar: Calendar = .current) -> String? {
+        guard session.isFinite, session >= Self.summaryMinimum else { return nil }
+        var parts = ["Focused \(Self.format(session))"]
+        let today = seconds(on: now, calendar: calendar)
+        if today >= Self.dailyGoal, today - session < Self.dailyGoal { parts.append("daily goal reached") }
+        let streak = streak(asOf: now, calendar: calendar)
+        if streak > 0 { parts.append("\(streak)-day streak") }
+        return parts.joined(separator: " · ")
+    }
+
     /// "0 min", "< 1 min", "45 min", "1 h", "2 h 5 min".
     public static func format(_ s: TimeInterval) -> String {
         guard s.isFinite, s > 0 else { return "0 min" }
