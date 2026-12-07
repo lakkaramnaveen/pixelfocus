@@ -22,8 +22,6 @@ public enum Command: Equatable {
     /// Per-app rule: behavior nil = remove the rule. `pixelfocus app <bundle-id> <window|video|off|remove> [darkness]`
     case appRule(bundleID: String, behavior: AppBehavior?, darkness: Double?)
 
-    public static let simpleNames = ["on", "off", "toggle", "pin", "follow", "crop", "video", "add",
-                                     "settings", "status", "doctor", "savings", "stats", "measure", "quit", "uninstall"]
 
     /// Parses CLI-style input: `["on"]`, `["darkness", "80"]`, or the wire form `["darkness:0.8"]`.
     public init?(arguments: [String]) {

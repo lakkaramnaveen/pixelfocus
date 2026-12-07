@@ -133,12 +133,12 @@ public struct Resolution: Equatable {
     public var event: ResolutionEvent?
     /// How many of `holes` (at the end) are extra windows lit on top of the mode's own areas:
     /// picture-in-picture videos, pop-ups and system dialogs.
-    public var pictureInPictureCount = 0
+    public var extraCount = 0
 
     /// The single lit area of the one-area modes.
     public var hole: CGRect? { modeHoles.first?.rect }
-    /// The mode's own lit areas, without picture-in-picture windows.
-    public var modeHoles: ArraySlice<Hole> { holes.dropLast(pictureInPictureCount) }
+    /// The mode's own lit areas, without the extra windows.
+    public var modeHoles: ArraySlice<Hole> { holes.dropLast(extraCount) }
 
     public init(hole: CGRect?, mode: FocusMode, event: ResolutionEvent? = nil) {
         self.init(holes: hole.map { [Hole(rect: $0, isWindow: mode.holeIsWindow)] } ?? [], mode: mode, event: event)
@@ -172,24 +172,16 @@ public struct HoleResolver {
     /// working in another window. They come after the mode's own areas (callers read `hole`).
     public func resolve(mode: FocusMode, source: WindowSource, previous: CGRect?) -> Resolution {
         var r = resolveMode(mode, source: source, previous: previous)
-        // Padded like other windows: corner rounding uses the padded radius for every window area.
-        let pip = source.pictureInPictureWindows()
-            .filter { $0.pid != selfPID && allowsPictureInPicture($0) }
-            .map { Hole(rect: $0.frame.insetBy(dx: -padding, dy: -padding), isWindow: true) }
-            .filter { p in !r.holes.contains { $0.rect.contains(p.rect) } }
-        r.holes += pip
-        var extra = pip
-        // Pop-ups and floating windows (Deep Focus: only allowed apps'), then system dialogs
-        // (always: a Wi-Fi sign-in page or password prompt must never be hidden).
-        let floating = source.floatingWindows().filter { $0.pid != selfPID && allowsPictureInPicture($0) }
-        let dialogs = source.systemDialogWindows().filter { $0.pid != selfPID }
-        for w in floating + dialogs {
-            let h = Hole(rect: w.frame, isWindow: true)
-            if r.holes.contains(where: { $0.rect.contains(h.rect) }) { continue }
-            r.holes.append(h)
-            extra.append(h)
+        // Picture-in-picture videos and pop-ups (in Deep Focus only the allowed apps'), and system
+        // dialogs (always: a Wi-Fi sign-in page or password prompt must never be hidden). Padded
+        // like other windows, so corner rounding uses one radius for every window area.
+        let allowed = (source.pictureInPictureWindows() + source.floatingWindows()).filter(allowsPictureInPicture)
+        for w in allowed + source.systemDialogWindows() where w.pid != selfPID {
+            let rect = w.frame.insetBy(dx: -padding, dy: -padding)
+            guard !r.holes.contains(where: { $0.rect.contains(rect) }) else { continue }
+            r.holes.append(Hole(rect: rect, isWindow: true))
+            r.extraCount += 1
         }
-        r.pictureInPictureCount = extra.count
         return r
     }
 
