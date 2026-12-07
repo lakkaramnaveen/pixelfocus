@@ -133,3 +133,39 @@ final class TopStripTests: XCTestCase {
         XCTAssertEqual(ScreenInfo(frame: mbp.frame, menuBarHeight: 0, notchHeight: 5000).notchHeight, 100)
     }
 }
+
+/// Chrome in full screen on a 16" MacBook Pro (frames from a live log, converted to AppKit):
+/// the tabs and address bar are a separate 1728×158 window docked on top of the page window.
+final class FullScreenToolbarTests: XCTestCase {
+    let toolbar = WindowInfo(id: 54261, pid: 7, frame: CGRect(x: 0, y: 926, width: 1728, height: 158))
+    let page = WindowInfo(id: 25227, pid: 7, frame: CGRect(x: 0, y: 0, width: 1728, height: 962))
+
+    func testToolbarIsLitWithThePage() {
+        let main = WindowSelector.mainWindow(of: 7, in: [toolbar, page])
+        XCTAssertEqual(main?.id, 25227)
+        XCTAssertEqual(main?.frame, CGRect(x: 0, y: 0, width: 1728, height: 1084))
+        // Full-screen Space: no menu bar inset, 32-pt notch band. Nothing at the top is black.
+        let screen = ScreenInfo(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), menuBarHeight: 0, notchHeight: 32)
+        XCTAssertEqual(MaskLayout.rects(screens: [screen], holes: [main!.frame], keepMenuBar: false), [])
+    }
+
+    func testFollowModeLightsTheToolbar() {
+        let source = FakeSource()
+        source.windows = [toolbar, page]
+        source.frontmostPID = 7
+        let r = HoleResolver(selfPID: 1).resolve(mode: .follow, source: source, previous: nil)
+        XCTAssertEqual(r.hole, CGRect(x: 0, y: 0, width: 1728, height: 1084))
+    }
+
+    func testStripsThatDontLineUpStayOut() {
+        // Parked on another desktop's position, or a narrower strip of the same app.
+        let parked = WindowInfo(id: 1, pid: 7, frame: CGRect(x: 1779, y: 926, width: 1728, height: 158))
+        let narrow = WindowInfo(id: 2, pid: 7, frame: CGRect(x: 0, y: 962, width: 900, height: 40))
+        let far = WindowInfo(id: 3, pid: 7, frame: CGRect(x: 0, y: 1000, width: 1728, height: 100))   // gap above the page
+        let other = WindowInfo(id: 4, pid: 8, frame: toolbar.frame)                                     // another app
+        for s in [parked, narrow, far, other] {
+            XCTAssertFalse(WindowSelector.isDockedToolbar(s, of: page), "\(s.id)")
+            XCTAssertEqual(WindowSelector.mainWindow(of: 7, in: [s, page])?.frame, page.frame, "\(s.id)")
+        }
+    }
+}

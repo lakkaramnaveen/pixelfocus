@@ -57,11 +57,14 @@ public enum MaskLayout {
         let strip = s.topStripHeight
         guard strip > 0 else { return kept }
         let stripBottom = s.frame.maxY - strip
-        let fills = holes.contains { h in
+        // Tops of lit areas filling the width up to the strip (within 2 pt: a window can end a
+        // point short of the notch band). Everything above the highest one stays lit, no hairline.
+        let tops = holes.compactMap { h -> CGFloat? in
             let i = h.intersection(s.frame)
-            return !i.isNull && i.width >= 0.9 * s.frame.width && h.maxY >= stripBottom - 2
+            return !i.isNull && i.width >= 0.9 * s.frame.width && h.maxY >= stripBottom - 2 ? h.maxY : nil
         }
-        return fills ? max(kept, strip) : kept
+        guard let top = tops.max() else { return kept }
+        return max(kept, s.frame.maxY - min(stripBottom, top.rounded(.down)))
     }
 
     /// Corner patches for every window hole, minus any that would black out part of another
