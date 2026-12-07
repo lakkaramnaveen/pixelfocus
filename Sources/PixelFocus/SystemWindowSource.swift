@@ -49,6 +49,47 @@ struct SystemWindowSource: WindowSource {
         }
     }
 
+    func floatingWindows() -> [WindowInfo] {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        var bundles: [pid_t: String?] = [:]
+        let own = getpid()
+        let list = Self.snapshot().compactMap { info -> WindowInfo? in
+            // Above normal windows, below the mask (statusBar + 1 = 26). The menu bar's own
+            // backdrop (Window Server, level 24) and status items are filtered by owner and size.
+            guard let layer = info[kCGWindowLayer as String] as? Int, (1..<Int(Levels.mask.rawValue)).contains(layer),
+                  let w = Self.window(info, primaryHeight: primaryHeight, minSize: SystemDialogs.minSize),
+                  w.pid != own else { return nil }
+            if bundles[w.pid] == nil { bundles[w.pid] = .some(NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier) }
+            guard let bundle = bundles[w.pid] ?? nil, !SystemDialogs.floatingExcluded.contains(bundle) else { return nil }
+            return w
+        }
+        return WindowSelector.visible(list, screens: NSScreen.screens.map(\.frame))
+    }
+
+    func systemDialogWindows() -> [WindowInfo] {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        var bundles: [pid_t: String?] = [:]
+        let list = Self.snapshot().compactMap { info -> WindowInfo? in
+            guard let layer = info[kCGWindowLayer as String] as? Int, (0..<Int(Levels.mask.rawValue)).contains(layer),
+                  let w = Self.window(info, primaryHeight: primaryHeight, minSize: SystemDialogs.minSize) else { return nil }
+            if bundles[w.pid] == nil { bundles[w.pid] = .some(NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier) }
+            guard let bundle = bundles[w.pid] ?? nil, SystemDialogs.bundleIDs.contains(bundle) else { return nil }
+            return w
+        }
+        return WindowSelector.visible(list, screens: NSScreen.screens.map(\.frame))
+    }
+
+    /// Any on-screen, non-transparent window of at least `minSize`, in AppKit coordinates.
+    private static func window(_ info: [String: Any], primaryHeight: CGFloat, minSize: CGSize) -> WindowInfo? {
+        guard let id = info[kCGWindowNumber as String] as? CGWindowID,
+              let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: bounds),
+              rect.width >= minSize.width, rect.height >= minSize.height else { return nil }
+        if let alpha = info[kCGWindowAlpha as String] as? Double, alpha < 0.05 { return nil }
+        return WindowInfo(id: id, pid: pid, frame: Geometry.cgToAppKit(rect, primaryHeight: primaryHeight))
+    }
+
     func windowExists(_ id: UInt32) -> Bool {
         let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(id)) as? [[String: Any]]
         return !(info ?? []).isEmpty

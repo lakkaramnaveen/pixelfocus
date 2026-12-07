@@ -22,10 +22,40 @@ public protocol WindowSource {
     var frontmostPID: Int32? { get }
     /// Picture-in-picture video windows (they float above normal windows), front to back.
     func pictureInPictureWindows() -> [WindowInfo]
+    /// Windows that float above normal ones but below the mask: pop-ups, bubbles, palettes,
+    /// "always on top" windows. Something you need to see right now, so they stay lit.
+    func floatingWindows() -> [WindowInfo]
+    /// System dialogs from background helpers (Wi-Fi sign-in, password and permission prompts),
+    /// at any level below the mask. They never become the front app, so following focus misses them.
+    func systemDialogWindows() -> [WindowInfo]
 }
 
 extension WindowSource {
     public func pictureInPictureWindows() -> [WindowInfo] { [] }
+    public func floatingWindows() -> [WindowInfo] { [] }
+    public func systemDialogWindows() -> [WindowInfo] { [] }
+}
+
+/// Background system helpers whose windows are dialogs that need you (and are always lit, even
+/// in Deep Focus: Wi-Fi sign-in and password prompts must never be hidden behind the black).
+public enum SystemDialogs {
+    public static let bundleIDs: Set<String> = [
+        "com.apple.CaptiveNetworkAssistant",      // Wi-Fi sign-in page (hotels, cafés, airports)
+        "com.apple.wifi.WiFiAgent",                // Wi-Fi password prompt
+        "com.apple.SecurityAgent",                 // administrator password
+        "com.apple.coreservices.uiagent",          // "downloaded from the Internet" warnings
+        "com.apple.UserNotificationCenter",        // system alerts
+        "com.apple.LocalAuthentication.UIAgent",   // Touch ID / password
+        "com.apple.AuthenticationServicesCore.AuthenticationServicesAgent",   // passkeys, Sign in with Apple
+        "com.apple.CoreLocationAgent",             // location permission
+        "com.apple.accessibility.universalAccessAuthWarn",                     // accessibility permission
+        "com.apple.ScreenContinuity",              // AirPlay / continuity prompts
+        "com.apple.bluetoothUIServer",             // Bluetooth pairing
+    ]
+    /// Apps whose floating windows are part of the system chrome, not pop-ups to light.
+    public static let floatingExcluded: Set<String> = ["com.apple.dock", "com.apple.WindowManager"]
+    /// Smallest floating window worth lighting (status items and hairlines are smaller).
+    public static let minSize = CGSize(width: 40, height: 40)
 }
 
 /// Recognizes picture-in-picture video windows. They aren't normal (layer 0) windows: Chrome,
@@ -132,6 +162,16 @@ public enum WindowSelector {
             if small || isContainedPopup(w, of: window) { frame = frame.union(w.frame) }
         }
         return frame
+    }
+
+    /// Same-app windows stacked above `main` that weren't merged into it: pop-ups placed away
+    /// from the window (a sign-in pop-up beside a small browser window, a palette). In follow
+    /// mode `main` is the topmost real window, so anything of the app above it is a pop-up.
+    public static func detachedPopups(of main: WindowInfo, in windows: [WindowInfo]) -> [WindowInfo] {
+        guard let idx = windows.firstIndex(where: { $0.id == main.id }) else { return [] }
+        return windows[..<idx].filter { w in
+            w.pid == main.pid && !isStrip(w.frame) && !main.frame.contains(w.frame)
+        }
     }
 
     /// The app's main window: the topmost main-sized window that isn't a popup of a window

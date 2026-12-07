@@ -12,6 +12,10 @@ final class FakeSource: WindowSource {
     func windowExists(_ id: UInt32) -> Bool { hidden.contains(id) || windows.contains { $0.id == id } }
     var pip: [WindowInfo] = []
     func pictureInPictureWindows() -> [WindowInfo] { pip }
+    var floating: [WindowInfo] = []
+    func floatingWindows() -> [WindowInfo] { floating }
+    var dialogs: [WindowInfo] = []
+    func systemDialogWindows() -> [WindowInfo] { dialogs }
 }
 
 final class ResolverTests: XCTestCase {

@@ -71,6 +71,7 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 - **Pin / anchored crop**: tracks one window. If it's minimized or on another Space, it follows focus temporarily without losing the pin. If it's closed, it falls back to Follow and shows a hint.
 - **Video**: like an anchored crop on the player's rect; `nil` rect means the whole window (player not found yet, or mid-scroll). Rescanned every 4 s and 0.4 s after scroll/click in that window.
 - **Fixed crop**: a static rectangle, with zero polling.
+- **Always lit, in every mode**: picture-in-picture videos, floating windows below the mask (layers 1–25: pop-ups, bubbles, "always on top"; not the Dock), and system dialogs from background helpers (`SystemDialogs.bundleIDs`: Wi-Fi sign-in, password, Touch ID, permission prompts) at any level below the mask. In Deep Focus, floating windows only from allowed apps; system dialogs always. In follow mode, the front app's windows above its main window that weren't merged into it (pop-ups placed beside it) are lit too.
 - When PixelFocus itself is frontmost (Settings, crop picker), the previous hole is kept.
 
 ## Testing
