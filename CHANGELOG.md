@@ -20,6 +20,7 @@
 - **A timed session's summary is no longer hidden.** When `pixelfocus on 25` ran out, "Focus session done" replaced the session summary at once. It's now one message: "Focus session done · Focused 25 min · daily goal reached · 3-day streak". The summary also says when a session took you past the daily goal.
 - **An interrupted update no longer leaves a hidden copy of the app behind.** Updates unpack into a hidden folder beside the app; if a crash, power loss or force quit interrupted one, that full copy stayed in /Applications for good. Leftovers older than an hour are now removed at launch.
 - **Crop picker with several displays:** moving the pointer to another display no longer leaves the previous window's highlight behind, so two windows never look picked at once.
+- **The installer quits a running PixelFocus cleanly wherever it's installed.** It used the copy in the install folder to ask the app to quit; when there was none (first install, or the app running from ~/Applications), it force-killed the app instead. It now asks through the new build.
 - Tests: 204 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
 
 ## 1.14.0
