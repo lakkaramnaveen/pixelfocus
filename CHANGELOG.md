@@ -21,7 +21,8 @@
 - **An interrupted update no longer leaves a hidden copy of the app behind.** Updates unpack into a hidden folder beside the app; if a crash, power loss or force quit interrupted one, that full copy stayed in /Applications for good. Leftovers older than an hour are now removed at launch.
 - **Crop picker with several displays:** moving the pointer to another display no longer leaves the previous window's highlight behind, so two windows never look picked at once.
 - **The installer quits a running PixelFocus cleanly wherever it's installed.** It used the copy in the install folder to ask the app to quit; when there was none (first install, or the app running from ~/Applications), it force-killed the app instead. It now asks through the new build.
-- Tests: 204 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
+- **Shortcut recorder catches every clash.** It compared shortcuts by their label too, which depends on the keyboard layout, so the same key under another layout slipped through, and PixelFocus then blamed "another app" for the shortcut it couldn't register. Only the key and modifiers are compared now.
+- Tests: 205 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
 
 ## 1.14.0
 - **macOS Focus filter.** In System Settings → Focus → (Work, Reading, Do Not Disturb…) → Focus Filters, add PixelFocus: the screen blacks out when that Focus starts and comes back when it ends (unless you had PixelFocus on already). Optionally light only the playing video.

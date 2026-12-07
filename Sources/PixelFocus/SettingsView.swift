@@ -40,7 +40,7 @@ struct HotKeyRecorder: View {
                 NSSound.beep()
                 return nil
             }
-            if let clash = settings.hotKeys.first(where: { $0.key != action && $0.value == key }) {
+            if let clash = settings.hotKeys.first(where: { $0.key != action && $0.value.triggersSame(as: key) }) {
                 error = "Used by “\(clash.key.title)”"
                 NSSound.beep()
                 return nil

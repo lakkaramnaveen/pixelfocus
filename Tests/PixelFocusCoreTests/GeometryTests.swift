@@ -62,3 +62,14 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(Set(HotKeyAction.allCases.map(\.id)).count, HotKeyAction.allCases.count)
     }
 }
+
+final class HotKeyClashTests: XCTestCase {
+    func testSameKeyWithAnotherLayoutsLabelClashes() {
+        let qwerty = HotKey(keyCode: 12, modifiers: CarbonMods.cmd | CarbonMods.option, key: "Q")
+        let azerty = HotKey(keyCode: 12, modifiers: CarbonMods.cmd | CarbonMods.option, key: "A")
+        XCTAssertNotEqual(qwerty, azerty)
+        XCTAssertTrue(qwerty.triggersSame(as: azerty))
+        XCTAssertFalse(qwerty.triggersSame(as: HotKey(keyCode: 12, modifiers: CarbonMods.cmd, key: "Q")))
+        XCTAssertFalse(qwerty.triggersSame(as: HotKey(keyCode: 13, modifiers: qwerty.modifiers, key: "Q")))
+    }
+}
