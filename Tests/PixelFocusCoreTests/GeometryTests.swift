@@ -62,3 +62,74 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(Set(HotKeyAction.allCases.map(\.id)).count, HotKeyAction.allCases.count)
     }
 }
+
+final class HotKeyClashTests: XCTestCase {
+    func testSameKeyWithAnotherLayoutsLabelClashes() {
+        let qwerty = HotKey(keyCode: 12, modifiers: CarbonMods.cmd | CarbonMods.option, key: "Q")
+        let azerty = HotKey(keyCode: 12, modifiers: CarbonMods.cmd | CarbonMods.option, key: "A")
+        XCTAssertNotEqual(qwerty, azerty)
+        XCTAssertTrue(qwerty.triggersSame(as: azerty))
+        XCTAssertFalse(qwerty.triggersSame(as: HotKey(keyCode: 12, modifiers: CarbonMods.cmd, key: "Q")))
+        XCTAssertFalse(qwerty.triggersSame(as: HotKey(keyCode: 13, modifiers: qwerty.modifiers, key: "Q")))
+    }
+}
+
+/// A zoomed or full-screen window keeps the menu bar (or notch band) above it lit.
+/// Numbers from a 16" MacBook Pro: 1728×1117 pt, 33-pt menu bar, 32-pt notch band.
+final class TopStripTests: XCTestCase {
+    let mbp = ScreenInfo(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), menuBarHeight: 33, isBuiltIn: true, notchHeight: 32)
+    var total: CGFloat { mbp.frame.width * mbp.frame.height }
+    func area(_ rects: [CGRect]) -> CGFloat { rects.reduce(0) { $0 + $1.width * $1.height } }
+
+    func testZoomedWindowKeepsTheMenuBarLit() {
+        // Double-clicking Chrome's title bar: it fills everything under the menu bar.
+        let zoomed = CGRect(x: 0, y: 0, width: 1728, height: 1084)
+        XCTAssertEqual(MaskLayout.rects(screens: [mbp], holes: [zoomed], keepMenuBar: false), [])
+    }
+
+    func testFullScreenOnANotchedDisplayKeepsTheBandLit() {
+        // In a full-screen Space the menu bar hides (no menu bar inset); the app stays below the notch.
+        var fs = mbp; fs.menuBarHeight = 0
+        let window = CGRect(x: 0, y: 0, width: 1728, height: 1085)
+        XCTAssertEqual(MaskLayout.rects(screens: [fs], holes: [window], keepMenuBar: false), [])
+    }
+
+    func testOrdinaryWindowStillBlacksOutTheMenuBar() {
+        let window = CGRect(x: 200, y: 100, width: 1000, height: 800)
+        let rects = MaskLayout.rects(screens: [mbp], holes: [window], keepMenuBar: false)
+        XCTAssertEqual(area(rects), total - 1000 * 800, accuracy: 0.5)
+        XCTAssertTrue(rects.contains { $0.maxY == 1117 && $0.width == 1728 })   // the menu bar strip is black
+        // A full-width window that doesn't reach the top doesn't light it either.
+        let low = CGRect(x: 0, y: 0, width: 1728, height: 900)
+        XCTAssertEqual(area(MaskLayout.rects(screens: [mbp], holes: [low], keepMenuBar: false)), total - 1728 * 900, accuracy: 0.5)
+        // Nor a narrow window touching the menu bar.
+        let half = CGRect(x: 0, y: 0, width: 864, height: 1084)
+        XCTAssertEqual(MaskLayout.litTop(of: mbp, holes: [half], keepMenuBar: false), 0)
+    }
+
+    func testPaddedZoomedWindowStillCounts() {
+        let padded = CGRect(x: -8, y: -8, width: 1744, height: 1100)   // 8-pt padding reaches into the menu bar
+        XCTAssertEqual(MaskLayout.litTop(of: mbp, holes: [padded], keepMenuBar: false), 33)
+    }
+
+    func testOnlyTheScreenWithTheZoomedWindow() {
+        let external = ScreenInfo(frame: CGRect(x: 1728, y: 0, width: 2560, height: 1440), menuBarHeight: 25)
+        let zoomed = CGRect(x: 0, y: 0, width: 1728, height: 1084)
+        XCTAssertEqual(MaskLayout.litTop(of: mbp, holes: [zoomed], keepMenuBar: false), 33)
+        XCTAssertEqual(MaskLayout.litTop(of: external, holes: [zoomed], keepMenuBar: false), 0)
+        XCTAssertEqual(MaskLayout.litTop(of: external, holes: [zoomed], keepMenuBar: true), 25)
+    }
+
+    func testZoomedWindowGetsNoCornerPatchesUnderTheLitMenuBar() {
+        let zoomed = CGRect(x: 0, y: 0, width: 1728, height: 1084)
+        XCTAssertEqual(MaskLayout.cornerPatches(screens: [mbp], hole: zoomed, radius: 16, keepMenuBar: false), [])
+        // A window in the middle keeps all four.
+        let mid = CGRect(x: 200, y: 100, width: 1000, height: 800)
+        XCTAssertEqual(MaskLayout.cornerPatches(screens: [mbp], hole: mid, radius: 16, keepMenuBar: false).count, 4)
+    }
+
+    func testCorruptedNotchHeightIsIgnored() {
+        XCTAssertEqual(ScreenInfo(frame: mbp.frame, menuBarHeight: 0, notchHeight: .nan).notchHeight, 0)
+        XCTAssertEqual(ScreenInfo(frame: mbp.frame, menuBarHeight: 0, notchHeight: 5000).notchHeight, 100)
+    }
+}

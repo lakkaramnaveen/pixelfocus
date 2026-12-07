@@ -225,8 +225,13 @@ private final class CropView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .inVisibleRect],
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
+    }
+
+    /// The pointer moved to another display: its highlight is drawn there, not left behind here.
+    override func mouseExited(with e: NSEvent) {
+        if hover != nil { hover = nil; needsDisplay = true }
     }
 
     /// Highlight the window under the cursor so "click to keep this window" is discoverable.

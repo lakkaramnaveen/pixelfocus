@@ -71,7 +71,7 @@ final class PictureInPictureTests: XCTestCase {
         let blocked = WindowInfo(id: 9, pid: 300, frame: CGRect(x: 1000, y: 400, width: 480, height: 270))
         src.pip = [allowed, blocked]
         let r = HoleResolver(selfPID: 1, padding: 6) { $0.pid == 200 }.resolve(mode: .follow, source: src, previous: nil)
-        XCTAssertEqual(r.pictureInPictureCount, 1)
+        XCTAssertEqual(r.extraCount, 1)
         XCTAssertEqual(r.holes.last?.rect, allowed.frame.insetBy(dx: -6, dy: -6))   // padded like windows
         XCTAssertFalse(r.holes.contains { $0.rect.intersects(blocked.frame) })
     }

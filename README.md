@@ -76,7 +76,7 @@ Unplug, play a video, and choose **Measure Power Savings…** once. It switches 
 - Turn on automatically on battery, off when plugged in
 - Light only the video player during automatic video focus (Accessibility status and a Grant button included)
 - Measure power savings; view Wh saved today and in total
-- Keep the menu bar visible (clock, battery, Wi-Fi)
+- Keep the menu bar visible (clock, battery, Wi-Fi). Even when this is off, a zoomed or full-screen window keeps the menu bar above it lit.
 - Darkness (50–100%)
 - Margin around the focused window
 - Clicks on the black area: blocked (default) or passed through

@@ -57,8 +57,6 @@ final class PowerMeter: ObservableObject {
         return w
     }
 
-    var savedTodayWh: Double { model.savedWh(day: SavingsModel.dayKey(Date())) }
-
     // MARK: - Live accumulation
 
     /// Called whenever focus mode turns on or off.

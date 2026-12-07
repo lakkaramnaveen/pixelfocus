@@ -88,7 +88,7 @@ final class PropertyTests: XCTestCase {
             let r = HoleResolver(selfPID: 1, padding: .random(in: 0...40, using: &g))
                 .resolve(mode: mode, source: src, previous: Bool.random(using: &g) ? bounds : nil)
             XCTAssertTrue(r.holes.allSatisfy { $0.rect.minX.isFinite && $0.rect.width.isFinite && $0.rect.height >= 0 })
-            XCTAssertLessThanOrEqual(r.pictureInPictureCount, r.holes.count)
+            XCTAssertLessThanOrEqual(r.extraCount, r.holes.count)
             if let pip = src.pip.first, let hole = r.hole {
                 // A mode window can match the PiP rect only by chance; the random sizes make that ~impossible.
                 XCTAssertNotEqual(hole, pip.frame, "PiP never becomes the mode's own area")

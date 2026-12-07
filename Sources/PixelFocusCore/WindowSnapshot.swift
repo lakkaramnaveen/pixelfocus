@@ -1,0 +1,65 @@
+import CoreGraphics
+
+/// One window as the window server lists it, already in AppKit coordinates.
+public struct RawWindow: Equatable {
+    public var id: UInt32
+    public var pid: Int32
+    public var layer: Int
+    public var alpha: Double
+    public var frame: CGRect
+    /// Only with Screen Recording access; a bonus hint for picture-in-picture.
+    public var title: String?
+
+    public init(id: UInt32, pid: Int32, layer: Int, alpha: Double, frame: CGRect, title: String? = nil) {
+        self.id = id; self.pid = pid; self.layer = layer; self.alpha = alpha; self.frame = frame; self.title = title
+    }
+
+    var info: WindowInfo { WindowInfo(id: id, pid: pid, frame: frame) }
+}
+
+/// Every list a refresh needs, sorted out of one window-server query in one pass.
+/// (Querying is the expensive part, ~0.3 ms; each list used to re-read the raw dictionaries.)
+public struct WindowSnapshot: Equatable {
+    /// Normal (layer 0) windows on screen, front to back.
+    public var normal: [WindowInfo] = []
+    public var pictureInPicture: [WindowInfo] = []
+    /// Pop-ups, bubbles and "always on top" windows below the mask (not ours, not the Dock).
+    public var floating: [WindowInfo] = []
+    /// Dialogs of background system helpers (Wi-Fi sign-in, password prompts…).
+    public var systemDialogs: [WindowInfo] = []
+
+    public init() {}
+
+    /// Smallest normal window considered (thinner ones are hairlines and helpers).
+    public static let minNormalSide: CGFloat = 40
+
+    public static func classify(_ raw: [RawWindow], screens: [CGRect], selfPID: Int32, maskLayer: Int,
+                                bundleID: (Int32) -> String?) -> WindowSnapshot {
+        var s = WindowSnapshot()
+        let below = 0..<maskLayer
+        for w in raw where below.contains(w.layer) && w.alpha >= 0.05 {
+            let big = w.frame.width >= SystemDialogs.minSize.width && w.frame.height >= SystemDialogs.minSize.height
+            if w.layer == 0, w.frame.width > minNormalSide, w.frame.height > minNormalSide {
+                s.normal.append(w.info)
+            }
+            // Bundle ids only where they decide something (cached by the caller anyway).
+            if PictureInPicture.layers.contains(w.layer),
+               PictureInPicture.isPiP(layer: w.layer, bundleID: bundleID(w.pid), title: w.title,
+                                      frame: w.frame, alpha: w.alpha) {
+                s.pictureInPicture.append(w.info)
+            }
+            guard big else { continue }
+            let bundle = bundleID(w.pid)
+            if w.layer > 0, w.pid != selfPID, let b = bundle, !SystemDialogs.floatingExcluded.contains(b) {
+                s.floating.append(w.info)
+            }
+            if let b = bundle, SystemDialogs.bundleIDs.contains(b) {
+                s.systemDialogs.append(w.info)
+            }
+        }
+        s.normal = WindowSelector.visible(s.normal, screens: screens)
+        s.floating = WindowSelector.visible(s.floating, screens: screens)
+        s.systemDialogs = WindowSelector.visible(s.systemDialogs, screens: screens)
+        return s
+    }
+}

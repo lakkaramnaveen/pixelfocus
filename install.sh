@@ -35,7 +35,8 @@ DEST="/Applications"
 if pgrep -x PixelFocus >/dev/null; then
   say "Stopping running PixelFocus…"
   # Graceful quit first (exit 0, so the crash-restart agent leaves it alone), then force.
-  "$DEST/PixelFocus.app/Contents/MacOS/PixelFocus" quit >/dev/null 2>&1 || true
+  # Sent by the new build: it always exists, wherever the running copy was installed.
+  "$SRC/build/PixelFocus.app/Contents/MacOS/PixelFocus" quit >/dev/null 2>&1 || true
   for _ in 1 2 3 4 5 6; do pgrep -x PixelFocus >/dev/null || break; sleep 0.5; done
   pkill -x PixelFocus || true
   sleep 1

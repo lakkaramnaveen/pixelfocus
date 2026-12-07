@@ -5,6 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SECS=${1:-30}
+# Wait this long after each switch: for 8 s after a change PixelFocus checks windows 4×/s on
+# purpose, so measuring right away reports the transition, not the steady state.
+SETTLE=${SETTLE:-10}
 B="$PWD/build/PixelFocus.app/Contents/MacOS/PixelFocus"
 [[ -x "$B" ]] || { echo "build first: ./build.sh"; exit 1; }
 # Bundle path of a running PixelFocus other than $1 (argv[0] is relative under launchd, so ask lsof).
@@ -45,7 +48,7 @@ echo "PixelFocus energy, ${SECS}s per state (target: $APP_TO_FOCUS)"
 sleep 3   # let launch settle
 measure "focus off"
 osascript -e "tell application \"$APP_TO_FOCUS\" to activate"; sleep 0.5
-"$B" on >/dev/null; sleep 4; measure "focus on, follow, idle"
-"$B" video >/dev/null; sleep 4; measure "video mode"
-"$B" off >/dev/null; "$B" deep-focus 5 >/dev/null 2>&1; sleep 4; measure "deep focus"
+"$B" on >/dev/null; sleep "$SETTLE"; measure "focus on, follow, idle"
+"$B" video >/dev/null; sleep "$SETTLE"; measure "video mode"
+"$B" off >/dev/null; "$B" deep-focus 5 >/dev/null 2>&1; sleep "$SETTLE"; measure "deep focus"
 "$B" deep-focus end >/dev/null

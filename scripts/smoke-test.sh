@@ -50,6 +50,7 @@ defaults write com.pixelfocus.app deepFocusConfirmEnd -bool false   # no dialog 
 
 check "version"            "$(cat VERSION)" "$("$BIN" --version)"
 check "status when stopped" "not running"   "$("$BIN" status)"
+check "stats when stopped"  "Today:"        "$("$BIN" stats | head -1 | cut -c1-6)"
 
 "$BIN" on >/dev/null; sleep 2.5          # launches the app with the command
 check "launch + on"        "on (follow)"    "$("$BIN" status)"
@@ -69,6 +70,7 @@ check "mask panes hidden"  "0"              "$(panes)"
 
 "$BIN" toggle >/dev/null; sleep 0.5
 check "toggle on"          "on (follow)"    "$("$BIN" status)"
+check "stats from the app"  "4"              "$("$BIN" stats | grep -cE '^(Today|Streak|Last 7 days|Last 30 days):')"
 
 "$BIN" darkness 80 >/dev/null; sleep 0.5
 check "darkness 80"        "0.8"            "$(defaults read com.pixelfocus.app opacity)"

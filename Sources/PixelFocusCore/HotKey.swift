@@ -30,6 +30,12 @@ public struct HotKey: Codable, Equatable, Hashable {
     public var isValid: Bool {
         modifiers & (CarbonMods.cmd | CarbonMods.control | CarbonMods.option) != 0
     }
+
+    /// Whether both are the same key press. Only the key code and modifiers matter: the label
+    /// depends on the keyboard layout, so one key can carry two labels.
+    public func triggersSame(as other: HotKey) -> Bool {
+        keyCode == other.keyCode && modifiers == other.modifiers
+    }
 }
 
 public enum HotKeyAction: String, CaseIterable, Codable {

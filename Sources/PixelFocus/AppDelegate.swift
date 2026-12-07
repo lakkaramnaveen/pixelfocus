@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu = StatusMenu(app: self)
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }
+        wireFocusTracker()
         // Deep Focus: a blocked app's picture-in-picture video must not stay lit. System PiP
         // (PIPAgent) can't be traced to its app, so it's dark during a session.
         focus.allowsPictureInPicture = { [weak self] w in
@@ -91,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] in
                 guard let self else { return }
                 self.focus.invalidate()
+                self.focus.tracker.breakReminders = self.settings.breakReminder
                 self.applyAppRule()
                 self.menu.refresh()
                 self.automation.videoMode = self.settings.autoVideo
@@ -156,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ note: Notification) {
+        isTerminating = true
         deepFocus.end()   // restores Wi-Fi; a crash instead is recovered on next launch
         focus.setEnabled(false)
         HotKeyCenter.shared.unregisterAll()
@@ -265,6 +268,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Turns focus on for `minutes`, then off. Called again while on, it sets a new end time.
     func startFocusTimer(minutes: Int) {
         if deepFocus.isActive { showDeepFocusRemaining(); return }   // Deep Focus decides when it ends
+        // The CLI checks this already; a Shortcuts variable can bypass the action's own range.
+        guard FocusTimer.validMinutes(minutes) != nil else {
+            hint("Choose between 1 and \(FocusTimer.validRange.upperBound) minutes"); return
+        }
         let timer = FocusTimer(minutes: minutes, from: Date())
         focusTimer = timer
         // Always the user path, even when already on: if automation turned focus on (a video),
@@ -300,8 +307,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard timer.isExpired(at: Date()) else { scheduleFocusTimer(); return }
         cancelFocusTimer()
         guard focus.isEnabled, !deepFocus.isActive else { saveSession(); return }
-        userSetEnabled(false)
-        hint("Focus session done")
+        sessionEndPrefix = "Focus session done"
+        userSetEnabled(false)   // shows the summary, with this prefix
+        sessionEndPrefix = nil
     }
 
     // MARK: - Crash recovery
@@ -476,6 +484,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
+    /// Focus stats: session summary when focus turns off, break reminder, video counts as focus.
+    private func wireFocusTracker() {
+        let t = focus.tracker
+        t.breakReminders = settings.breakReminder
+        t.isWatchingVideo = { [weak self] in self?.media.videoApp() != nil }
+        t.onBreakSuggested = { minutes in
+            // Its own setting: shown even with hints turned off.
+            HUD.shared.show("\(minutes) min of focus · time for a short break", duration: 6)
+        }
+        t.onSessionEnded = { [weak self] seconds in
+            guard let self, !self.isTerminating else { return }
+            // One message: a timed session's "done" and the summary would otherwise replace each other.
+            let parts = [self.sessionEndPrefix, t.liveStats.sessionSummary(seconds: seconds, now: Date())].compactMap { $0 }
+            guard !parts.isEmpty else { return }
+            self.hint(parts.joined(separator: " · "), duration: parts.count > 1 || self.sessionEndPrefix == nil ? 4 : 2.2)
+        }
+    }
+
     /// "on (follow)", plus "· 12 min left" for a timed session or "· deep focus, 20 min" during Deep Focus.
     var focusStatusLine: String {
         var status = focus.statusDescription
@@ -489,6 +515,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch command {
         case .status:
             return focusStatusLine
+        case .stats:
+            return focus.tracker.liveStats.reportLines(now: Date()).joined(separator: "\n")
         case .doctor:
             var r = DoctorReport.basic(running: true)
             r.accessibilityAllowed = VideoLocator.isTrusted
@@ -564,7 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if install { installUpdateNow() } else { checkForUpdates() }
         case .darkness(let d): settings.opacity = d
         case .autoVideo(let m): settings.autoVideo = m
-        case .status, .doctor, .savings:
+        case .status, .doctor, .savings, .stats:
             DistributedNotificationCenter.default().postNotificationName(
                 Notify.reply, object: queryText(command), userInfo: nil, deliverImmediately: true)
         case .quit: quit()
@@ -728,6 +756,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// CLI / URL / Shortcuts: `pixelfocus deep-focus 50` locks to whatever app is in front.
     private func startDeepFocusWithFrontmostApp(minutes: Int) {
+        guard DeepFocusSession.validMinutes(minutes) != nil else {
+            hint("Choose between 1 and 720 minutes"); return
+        }
         guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
               let id = front.bundleIdentifier else {
             hint("Bring the app you want to use to the front first")
@@ -1036,6 +1067,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.menu.refresh()
         })
     }
+
+    /// Quitting turns focus off; that's not the moment for a session summary.
+    private var isTerminating = false
+    /// Put in front of the session summary while a timed session turns focus off.
+    private var sessionEndPrefix: String?
 
     private func hint(_ s: String, duration: TimeInterval = 2.2) {
         if settings.showHints { HUD.shared.show(s, duration: duration) }
