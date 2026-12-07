@@ -112,6 +112,8 @@ final class MaskController {
         // otherwise, or when the panes are just appearing, jump (and fade in instead).
         let slide = transition == .animated && !wasHidden && rects.count == visibleCount
             && corners.count == visibleCornerCount
+            && MaskTransition.canSlide(from: pool.prefix(rects.count).map(\.frame), to: rects,
+                                       screens: NSScreen.screens.map(\.frame))
         let fadeIn = transition == .animated && wasHidden && !rects.isEmpty
         if slide {
             NSAnimationContext.runAnimationGroup { ctx in

@@ -23,6 +23,22 @@ struct SystemWindowSource: WindowSource {
         return list
     }
 
+    /// Bundle id per PID. Looking it up (LaunchServices) for every window on every refresh, at
+    /// up to 30 Hz while dragging, would cost more than the rest of the refresh; a PID's bundle
+    /// never changes. Cleared every minute so reused PIDs can't keep a stale answer.
+    private static var bundles: [pid_t: String?] = [:]
+    private static var bundlesSince: TimeInterval = 0
+
+    static func bundleID(_ pid: pid_t) -> String? {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock(); defer { lock.unlock() }
+        if now - bundlesSince > 60 || bundles.count > 500 { bundles.removeAll(); bundlesSince = now }
+        if let b = bundles[pid] { return b }
+        let b = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        bundles[pid] = .some(b)
+        return b
+    }
+
     func onScreenWindows() -> [WindowInfo] {
         let raw = Self.snapshot()
         // CG coordinates are relative to the top-left of the *primary* display (screens[0]).
@@ -34,15 +50,13 @@ struct SystemWindowSource: WindowSource {
     func pictureInPictureWindows() -> [WindowInfo] {
         let raw = Self.snapshot()
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        var bundles: [pid_t: String?] = [:]
         return raw.compactMap { info -> WindowInfo? in
             guard let layer = info[kCGWindowLayer as String] as? Int, PictureInPicture.layers.contains(layer),
                   let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds) else { return nil }
-            if bundles[pid] == nil { bundles[pid] = .some(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier) }
-            guard PictureInPicture.isPiP(layer: layer, bundleID: bundles[pid] ?? nil,
+            guard PictureInPicture.isPiP(layer: layer, bundleID: Self.bundleID(pid),
                                          title: info[kCGWindowName as String] as? String, frame: rect,
                                          alpha: info[kCGWindowAlpha as String] as? Double ?? 1) else { return nil }
             return WindowInfo(id: id, pid: pid, frame: Geometry.cgToAppKit(rect, primaryHeight: primaryHeight))
@@ -51,7 +65,6 @@ struct SystemWindowSource: WindowSource {
 
     func floatingWindows() -> [WindowInfo] {
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        var bundles: [pid_t: String?] = [:]
         let own = getpid()
         let list = Self.snapshot().compactMap { info -> WindowInfo? in
             // Above normal windows, below the mask (statusBar + 1 = 26). The menu bar's own
@@ -59,8 +72,7 @@ struct SystemWindowSource: WindowSource {
             guard let layer = info[kCGWindowLayer as String] as? Int, (1..<Int(Levels.mask.rawValue)).contains(layer),
                   let w = Self.window(info, primaryHeight: primaryHeight, minSize: SystemDialogs.minSize),
                   w.pid != own else { return nil }
-            if bundles[w.pid] == nil { bundles[w.pid] = .some(NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier) }
-            guard let bundle = bundles[w.pid] ?? nil, !SystemDialogs.floatingExcluded.contains(bundle) else { return nil }
+            guard let bundle = Self.bundleID(w.pid), !SystemDialogs.floatingExcluded.contains(bundle) else { return nil }
             return w
         }
         return WindowSelector.visible(list, screens: NSScreen.screens.map(\.frame))
@@ -68,12 +80,10 @@ struct SystemWindowSource: WindowSource {
 
     func systemDialogWindows() -> [WindowInfo] {
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        var bundles: [pid_t: String?] = [:]
         let list = Self.snapshot().compactMap { info -> WindowInfo? in
             guard let layer = info[kCGWindowLayer as String] as? Int, (0..<Int(Levels.mask.rawValue)).contains(layer),
                   let w = Self.window(info, primaryHeight: primaryHeight, minSize: SystemDialogs.minSize) else { return nil }
-            if bundles[w.pid] == nil { bundles[w.pid] = .some(NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier) }
-            guard let bundle = bundles[w.pid] ?? nil, SystemDialogs.bundleIDs.contains(bundle) else { return nil }
+            guard let bundle = Self.bundleID(w.pid), SystemDialogs.bundleIDs.contains(bundle) else { return nil }
             return w
         }
         return WindowSelector.visible(list, screens: NSScreen.screens.map(\.frame))

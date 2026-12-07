@@ -16,8 +16,11 @@ public enum DockReveal {
         case .left: inset = visible.minX - screen.minX
         case .right: inset = screen.maxX - visible.maxX
         }
-        let estimate = min(160, max(24, max(tileSize, magnifiedSize ?? 0) + 22))
-        let t = inset >= 8 ? inset : estimate
+        // Sizes come from another app's preferences: a corrupted value (NaN, huge) must not
+        // reach the layout.
+        func sane(_ v: CGFloat?) -> CGFloat { v.flatMap { $0.isFinite && $0 > 0 ? min($0, 512) : nil } ?? 0 }
+        let estimate = min(160, max(24, max(sane(tileSize), sane(magnifiedSize)) + 22))
+        let t = inset.isFinite && inset >= 8 ? min(inset, screen.height / 2, screen.width / 2) : estimate
         switch edge {
         case .bottom: return CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: t)
         case .left: return CGRect(x: screen.minX, y: screen.minY, width: t, height: screen.height)

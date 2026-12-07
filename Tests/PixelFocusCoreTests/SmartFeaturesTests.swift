@@ -118,6 +118,12 @@ final class DockRevealTests: XCTestCase {
         XCTAssertEqual(right.maxX, screen.maxX)
     }
 
+    func testCorruptedDockSizesAreIgnored() {
+        let visible = CGRect(x: 0, y: 0, width: 1728, height: 1084)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: .nan, magnifiedSize: .infinity).height, 24)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 1e9, magnifiedSize: nil).height, 160)
+    }
+
     func testNoStripOnEdgesSharedWithAnotherDisplay() {
         let below = CGRect(x: 0, y: -1080, width: 1920, height: 1080)    // monitor under the laptop
         let strips = DockReveal.hotStrips(screens: [screen, below], edge: .bottom)
@@ -131,5 +137,34 @@ final class DockRevealTests: XCTestCase {
         let area = CGRect(x: 0, y: 0, width: 1728, height: 56)
         XCTAssertFalse(DockReveal.pointerLeft(CGPoint(x: 500, y: 60), area: area))
         XCTAssertTrue(DockReveal.pointerLeft(CGPoint(x: 500, y: 120), area: area))
+    }
+}
+
+final class MaskTransitionTests: XCTestCase {
+    let a = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    let b = CGRect(x: 1728, y: 0, width: 1920, height: 1080)
+
+    func testSlidesWhenPanesKeepTheirRole() {
+        let old = MaskLayout.rects(screens: [ScreenInfo(frame: a, menuBarHeight: 0, isBuiltIn: true)],
+                                   hole: CGRect(x: 100, y: 100, width: 600, height: 400), keepMenuBar: false)
+        let new = MaskLayout.rects(screens: [ScreenInfo(frame: a, menuBarHeight: 0, isBuiltIn: true)],
+                                   hole: CGRect(x: 900, y: 300, width: 700, height: 500), keepMenuBar: false)
+        XCTAssertEqual(old.count, new.count)
+        XCTAssertTrue(MaskTransition.canSlide(from: old, to: new, screens: [a]))
+    }
+
+    func testJumpsAcrossDisplays() {
+        // Window moves from display A to B: A goes from two panes to one, B from one to two,
+        // so the second pane would have to fly from A to B.
+        let old = [CGRect(x: 0, y: 0, width: 100, height: 1117), CGRect(x: 1600, y: 0, width: 128, height: 1117), b]
+        let new = [a, CGRect(x: 1728, y: 0, width: 100, height: 1080), CGRect(x: 3500, y: 0, width: 148, height: 1080)]
+        XCTAssertFalse(MaskTransition.canSlide(from: old, to: new, screens: [a, b]))
+    }
+
+    func testJumpsWhenAPaneChangesRole() {
+        let top = CGRect(x: 0, y: 900, width: 1728, height: 217)
+        let bottom = CGRect(x: 0, y: 0, width: 1728, height: 200)
+        XCTAssertFalse(MaskTransition.canSlide(from: [top], to: [bottom], screens: [a]))
+        XCTAssertFalse(MaskTransition.canSlide(from: [], to: [], screens: [a]))
     }
 }
