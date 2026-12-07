@@ -46,6 +46,22 @@ final class Updater {
         RunLoop.main.add(t, forMode: .common)
         timer = t
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.autoCheck() }
+        DispatchQueue.global(qos: .utility).async { Self.removeStaleStaging() }
+    }
+
+    private static let stagingPrefix = ".PixelFocus-update-"
+
+    /// An update interrupted mid-way (crash, power loss, force quit) leaves its hidden staging
+    /// folder, a whole copy of the app, beside the installed one. Removes those older than an
+    /// hour (a younger one could belong to an update still unpacking).
+    static func removeStaleStaging(now: Date = Date()) {
+        let fm = FileManager.default
+        let parent = Bundle.main.bundleURL.deletingLastPathComponent()
+        guard let items = try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        for url in items where url.lastPathComponent.hasPrefix(stagingPrefix) {
+            let created = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            if now.timeIntervalSince(created) > 3600 { try? fm.removeItem(at: url) }
+        }
     }
 
     private func autoCheck() {
@@ -149,7 +165,7 @@ final class Updater {
     private static func unpackAndVerify(zip: URL, version: AppVersion) -> Result<URL, UpdateError> {
         let fm = FileManager.default
         let parent = Bundle.main.bundleURL.deletingLastPathComponent()
-        let staging = parent.appendingPathComponent(".PixelFocus-update-\(UUID().uuidString)")
+        let staging = parent.appendingPathComponent(stagingPrefix + UUID().uuidString)
         func fail(_ s: String) -> Result<URL, UpdateError> { try? fm.removeItem(at: staging); return .failure(.invalid(s)) }
 
         guard run("/usr/bin/ditto", ["-x", "-k", zip.path, staging.path]) == 0 else { return fail("couldn't unpack the download") }
