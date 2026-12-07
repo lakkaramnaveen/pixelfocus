@@ -15,7 +15,8 @@
 - **Pop-ups no longer black out the page.** Chrome's address-bar suggestions, extension pop-ups, permission prompts and sign-in pop-ups are big enough to look like windows, so PixelFocus lit only the pop-up and blacked out the page behind it. A smaller window of the same app lying (almost) entirely inside the window below it is now treated as that window's pop-up: both stay lit.
 - Fixes: window-owner lookups are cached (they ran for every window on every refresh, up to 30 times a second while dragging); the black panes slide only when each stays on its display and overlaps where it was (no sweep across screens); Dock sizes read from its preferences are sanity-checked. `scripts/energy.sh` no longer leaves a test copy running behind a Deep Focus dialog.
 - Leaner refresh: one window-server query sorted into every list in a single pass (`WindowSnapshot`), one pass for extra lit windows, dead code removed. `scripts/energy.sh` measures each state after it settles (`SETTLE`, default 10 s), so it reports the steady state rather than the burst after a switch.
-- Tests: 200 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
+- **Focus time survives a crash.** Focus time is saved every 30 s instead of only when a stretch ends, so a crash, force quit or power loss loses at most half a minute, not the whole session. When the display sleeps, time counts up to your last input, not the wait before the display turned off.
+- Tests: 202 unit tests; smoke test and scenario matrix cover timed focus (including a session running out live).
 
 ## 1.14.0
 - **macOS Focus filter.** In System Settings → Focus → (Work, Reading, Do Not Disturb…) → Focus Filters, add PixelFocus: the screen blacks out when that Focus starts and comes back when it ends (unless you had PixelFocus on already). Optionally light only the playing video.

@@ -50,7 +50,8 @@ final class FocusTracker {
         guard asleep != displaysAsleep else { return }
         displaysAsleep = asleep
         guard isOn else { return }
-        if asleep { stop() } else { start() }
+        // The display sleeps after a stretch without input: count up to that input, not the wait.
+        if asleep { stop(at: Date().addingTimeInterval(-Self.secondsSinceInput())) } else { start() }
     }
 
     private func start() {
@@ -63,9 +64,9 @@ final class FocusTracker {
         timer = t
     }
 
-    private func stop() {
+    private func stop(at end: Date = Date()) {
         timer?.invalidate(); timer = nil
-        handle(pacer.stop(at: Date()))
+        handle(pacer.stop(at: end))
     }
 
     private func tick() {

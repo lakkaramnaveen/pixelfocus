@@ -53,11 +53,18 @@ public struct FocusPacer: Equatable {
     public mutating func tick(at now: Date, idle: TimeInterval, watching: Bool) -> [Event] {
         guard isOn else { return [] }
         var events: [Event] = []
-        if countingSince != nil {
+        if let since = countingSince {
             if idle >= idleAfter && !watching {
                 // Count up to the last input, not the minutes spent away.
                 events += pause(until: now.addingTimeInterval(-idle))
                 return events
+            }
+            // Checkpoint what's certain (up to the last input, or now while a video plays), so a
+            // crash or force quit loses at most one tick instead of the whole session.
+            let mark = watching ? now : now.addingTimeInterval(-max(0, idle))
+            if mark > since {
+                events.append(.record(from: since, to: mark))
+                countingSince = mark
             }
         } else if idle < activeWithin || watching {
             resume(at: now)
