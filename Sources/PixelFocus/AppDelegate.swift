@@ -268,6 +268,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Turns focus on for `minutes`, then off. Called again while on, it sets a new end time.
     func startFocusTimer(minutes: Int) {
         if deepFocus.isActive { showDeepFocusRemaining(); return }   // Deep Focus decides when it ends
+        // The CLI checks this already; a Shortcuts variable can bypass the action's own range.
+        guard FocusTimer.validMinutes(minutes) != nil else {
+            hint("Choose between 1 and \(FocusTimer.validRange.upperBound) minutes"); return
+        }
         let timer = FocusTimer(minutes: minutes, from: Date())
         focusTimer = timer
         // Always the user path, even when already on: if automation turned focus on (a video),
@@ -752,6 +756,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// CLI / URL / Shortcuts: `pixelfocus deep-focus 50` locks to whatever app is in front.
     private func startDeepFocusWithFrontmostApp(minutes: Int) {
+        guard DeepFocusSession.validMinutes(minutes) != nil else {
+            hint("Choose between 1 and 720 minutes"); return
+        }
         guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
               let id = front.bundleIdentifier else {
             hint("Bring the app you want to use to the front first")
