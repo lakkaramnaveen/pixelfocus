@@ -138,6 +138,39 @@ final class WindowSelectorTests: XCTestCase {
         XCTAssertEqual(WindowSelector.attachedFrame(of: back, in: [front, back]), back.frame)
     }
 
+    func testBigPopupInsideWindowKeepsThePageLit() {
+        // Chrome's address-bar suggestions / an extension popup: main-sized, but inside the window.
+        let page = WindowInfo(id: 2, pid: 5, frame: CGRect(x: 0, y: 0, width: 1728, height: 1084))
+        let suggestions = WindowInfo(id: 7, pid: 5, frame: CGRect(x: 200, y: 600, width: 900, height: 420))
+        let picked = WindowSelector.mainWindow(of: 5, in: [suggestions, page])
+        XCTAssertEqual(picked?.id, 2)
+        XCTAssertEqual(picked?.frame, page.frame)
+        XCTAssertEqual(WindowSelector.attachedFrame(of: page, in: [suggestions, page]), page.frame)
+    }
+
+    func testPopupOnPopupWalksDownToTheWindow() {
+        let page = WindowInfo(id: 2, pid: 5, frame: CGRect(x: 0, y: 0, width: 1728, height: 1084))
+        let signIn = WindowInfo(id: 8, pid: 5, frame: CGRect(x: 600, y: 200, width: 500, height: 640))
+        let dialog = WindowInfo(id: 9, pid: 5, frame: CGRect(x: 650, y: 400, width: 400, height: 220))
+        XCTAssertEqual(WindowSelector.mainWindow(of: 5, in: [dialog, signIn, page])?.id, 2)
+    }
+
+    func testPopupStickingOutIsLitWithTheWindow() {
+        // Mostly inside (≥ 90 %), a little past the edge: lit together, nothing cut off.
+        let page = WindowInfo(id: 2, pid: 5, frame: CGRect(x: 100, y: 100, width: 1000, height: 700))
+        let popup = WindowInfo(id: 3, pid: 5, frame: CGRect(x: 820, y: 400, width: 300, height: 300))
+        let picked = WindowSelector.mainWindow(of: 5, in: [popup, page])
+        XCTAssertEqual(picked?.id, 2)
+        XCTAssertEqual(picked?.frame, page.frame.union(popup.frame))
+    }
+
+    func testOtherAppsWindowIsNeverAPopup() {
+        let page = WindowInfo(id: 2, pid: 5, frame: CGRect(x: 0, y: 0, width: 1728, height: 1084))
+        let other = WindowInfo(id: 3, pid: 6, frame: CGRect(x: 200, y: 200, width: 600, height: 400))
+        XCTAssertFalse(WindowSelector.isContainedPopup(other, of: page))
+        XCTAssertEqual(WindowSelector.mainWindow(of: 6, in: [other, page])?.id, 3)
+    }
+
     func testSmallOnlyAppFallsBackToTopmost() {
         let tiny = WindowInfo(id: 1, pid: 5, frame: CGRect(x: 0, y: 0, width: 120, height: 80))
         XCTAssertEqual(WindowSelector.mainWindow(of: 5, in: [tiny]), tiny)

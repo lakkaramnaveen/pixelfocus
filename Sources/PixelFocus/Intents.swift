@@ -46,6 +46,20 @@ struct TurnOnIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult { _ = run(.on); return .result() }
 }
 
+struct TurnOnForIntent: AppIntent {
+    static var title: LocalizedStringResource = "Turn On PixelFocus for a While"
+    static var description = IntentDescription("Blacks out everything except the window you're using, then turns off when the time is up.")
+
+    @Parameter(title: "Minutes", default: 25, inclusiveRange: (1, 720))
+    var minutes: Int
+
+    static var parameterSummary: some ParameterSummary { Summary("Turn on PixelFocus for \(\.$minutes) minutes") }
+
+    @MainActor func perform() async throws -> some IntentResult {
+        _ = run(.onFor(minutes: minutes)); return .result()
+    }
+}
+
 struct TurnOffIntent: AppIntent {
     static var title: LocalizedStringResource = "Turn Off PixelFocus"
     @MainActor func perform() async throws -> some IntentResult { _ = run(.off); return .result() }
@@ -101,6 +115,8 @@ struct PixelFocusShortcuts: AppShortcutsProvider {
                     shortTitle: "Turn On", systemImageName: "rectangle.inset.filled")
         AppShortcut(intent: TurnOffIntent(), phrases: ["Turn off \(.applicationName)", "Stop \(.applicationName)"],
                     shortTitle: "Turn Off", systemImageName: "rectangle")
+        AppShortcut(intent: TurnOnForIntent(), phrases: ["Start a focus session with \(.applicationName)"],
+                    shortTitle: "Focus for a While", systemImageName: "timer")
         AppShortcut(intent: FocusOnVideoIntent(), phrases: ["Focus on video with \(.applicationName)"],
                     shortTitle: "Focus on Video", systemImageName: "play.rectangle")
         AppShortcut(intent: StartDeepFocusIntent(), phrases: ["Start Deep Focus with \(.applicationName)"],

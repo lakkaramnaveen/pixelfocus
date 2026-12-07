@@ -63,7 +63,7 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 
 ## Behavior rules (see `HoleResolver`)
 
-- **Follow**: the frontmost app's topmost main-sized window, plus overlapping popups. Off-screen helper windows (e.g. Chrome's) are ignored.
+- **Follow**: the frontmost app's topmost main-sized window, plus overlapping popups. A main-sized window lying ≥ 90 % inside a bigger window of the same app below it (address-bar suggestions, extension and sign-in popups) is a popup of that window, not the main window. Off-screen helper windows (e.g. Chrome's) are ignored.
 - **Pin / anchored crop**: tracks one window. If it's minimized or on another Space, it follows focus temporarily without losing the pin. If it's closed, it falls back to Follow and shows a hint.
 - **Video**: like an anchored crop on the player's rect; `nil` rect means the whole window (player not found yet, or mid-scroll). Rescanned every 4 s and 0.4 s after scroll/click in that window.
 - **Fixed crop**: a static rectangle, with zero polling.

@@ -8,7 +8,7 @@ final class FuzzTests: XCTestCase {
 
     private let alphabet = Array("abcdefghijklmnopqrstuvwxyz0123456789:|./-?=&%+ \t\n\"{}[],\\vV.é🙂\u{0}")
     private let seeds = ["", ":", "::", "app", "app:", "app:|", "darkness", "darkness:", "update:", "deep-focus:",
-                         "login:", "auto-video:", "pixelfocus:", "pixelfocus://", "1.2.3", "v", "v.", "-1", "nan",
+                         "login:", "auto-video:", "on:", "on:1h", "on:720", "pixelfocus:", "pixelfocus://", "1.2.3", "v", "v.", "-1", "nan",
                          "inf", "1e309", "99999999999999999999999", "\u{0}"]
 
     private func randomString(maxLength: Int = 24) -> String {

@@ -90,6 +90,7 @@ check "off when stopped: no launch" "no" "$("$BIN" off >/dev/null; sleep 0.5; al
 check "quit when stopped: no launch" "no" "$("$BIN" quit >/dev/null; sleep 0.5; alive)"
 for bad in bogus ":" ":::" "darkness 49" "darkness 101" "darkness abc" "darkness" "deep-focus 0" \
            "deep-focus 721" "deep-focus soon" "auto-video sometimes" "login maybe" "update later" \
+           "on 0" "on 721" "on 13h" "on soon" "on -5" "on 2.5" \
            "app" "app com.x" "app nodots window" "app com.x sideways" "app com.x remove 80" "app com.x window 30"; do
   # shellcheck disable=SC2086
   check "rejects '$bad' (exit 2)" "2" "$("$BIN" $bad >/dev/null 2>&1; echo $?)"
@@ -162,6 +163,37 @@ check "session persisted"         "yes" "$(defaults read $D deepFocusSession >/d
 "$BIN" deep-focus end >/dev/null; sleep 1
 check "ends, focus back off"      "off" "$(st)"
 check "session record cleared"    "no" "$(defaults read $D deepFocusSession >/dev/null 2>&1 && echo yes || echo no)"
+
+# ---------------------------------------------------------------------------------------------
+section "6b. Timed focus (on <minutes>)"
+"$BIN" off >/dev/null; sleep 0.5
+"$BIN" on 25 >/dev/null; sleep 0.7;    check "on 25"                     "on (follow) · 25 min left" "$(st)"
+"$BIN" on 1h >/dev/null; sleep 0.7;    check "on 1h sets a new end time" "on (follow) · 1 h 00 min left" "$(st)"
+open -g -a "$APP" "pixelfocus://on?value=50"; sleep 1; check "link on?value=50"   "on (follow) · 50 min left" "$(st)"
+"$BIN" on >/dev/null; sleep 0.5;       check "plain on keeps the timer"  "on (follow) · 50 min left" "$(st)"
+kill -9 "$(pgrep -x PixelFocus)"; wait_stopped
+open -g "$APP"; wait_running; sleep 1
+check "crash restart keeps the end time" "on (follow) · 50 min left" "$(st)"
+"$BIN" toggle >/dev/null; sleep 0.5;   check "toggle off ends the session" "off" "$(st)"
+"$BIN" on >/dev/null; sleep 0.5;       check "next on is untimed"        "on (follow)" "$(st)"
+"$BIN" off >/dev/null; sleep 0.5
+# Under a minute left reads "< 1 min" (same format as Deep Focus).
+"$BIN" on 1 >/dev/null; sleep 0.7;     check "on 1"                      "on (follow) · < 1 min left" "$(st)"
+for _ in $(seq 1 70); do [[ "$(st)" == off ]] && break; sleep 1; done
+check "turns itself off when time is up" "off" "$(st)"
+check "no session record once done" "no" "$(defaults read $D focusSession >/dev/null 2>&1 && echo yes || echo no)"
+"$BIN" quit >/dev/null; wait_stopped
+# Ran out while the app was down (end = 2001-01-01), or a corrupted end date: start off, not black.
+defaults write $D focusSession -data "$(hexjson '{"mode":{"follow":{}},"timerEndsAt":0}')"
+open -g "$APP"; wait_running; sleep 1;  check "expired timed session not restored" "off" "$(st)"
+"$BIN" quit >/dev/null; wait_stopped
+defaults write $D focusSession -data "$(hexjson '{"mode":{"follow":{}},"timerEndsAt":1e300}')"
+open -g "$APP"; wait_running; sleep 1;  check "absurd end time not restored" "off" "$(st)"
+"$BIN" deep-focus 5 >/dev/null; sleep 1.5
+"$BIN" on 25 >/dev/null; sleep 0.5; S=$(st)
+[[ "$S" == *"deep focus"* && "$S" != *"25 min left"* ]] && check "on 25 during Deep Focus: Deep Focus decides" ok ok \
+  || check "on 25 during Deep Focus: Deep Focus decides" "…deep focus… (no timer)" "$S"
+"$BIN" deep-focus end >/dev/null; sleep 1; check "focus off after Deep Focus" "off" "$(st)"
 
 # ---------------------------------------------------------------------------------------------
 section "7. Crash restore and crash-loop guard"

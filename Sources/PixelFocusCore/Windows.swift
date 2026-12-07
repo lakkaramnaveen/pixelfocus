@@ -105,25 +105,47 @@ public enum WindowSelector {
         }
     }
 
-    /// `window`'s frame extended by same-app popups stacked above it that overlap it
-    /// (extension popups, autocomplete lists, sheets). Overlapping main-sized windows are
-    /// separate windows and are deliberately *not* merged.
+    /// Whether `w` is a popup of `parent` even though it's big enough to look like a window:
+    /// a smaller same-app window lying (almost) entirely inside it. Chrome's address-bar
+    /// suggestions, extension popups, permission prompts and `window.open` sign-in popups are
+    /// all like that, and treating them as the main window lit only the popup and blacked
+    /// out the page behind it. The cost: a small window placed entirely over a bigger window of
+    /// the same app lights the bigger one too, which beats blacking out what you're looking at.
+    public static let popupContainment: CGFloat = 0.9
+
+    public static func isContainedPopup(_ w: WindowInfo, of parent: WindowInfo) -> Bool {
+        guard w.id != parent.id, w.pid == parent.pid, !isStrip(w.frame),
+              w.frame.width * w.frame.height < parent.frame.width * parent.frame.height else { return false }
+        let i = w.frame.intersection(parent.frame)
+        guard !i.isNull else { return false }
+        return i.width * i.height >= popupContainment * w.frame.width * w.frame.height
+    }
+
+    /// `window`'s frame extended by same-app popups stacked above it: small ones that overlap it
+    /// (autocomplete lists, sheets) and bigger ones that lie inside it (`isContainedPopup`).
+    /// Overlapping main-sized windows that stick out are separate windows and are *not* merged.
     public static func attachedFrame(of window: WindowInfo, in windows: [WindowInfo]) -> CGRect {
         guard let idx = windows.firstIndex(where: { $0.id == window.id }) else { return window.frame }
         var frame = window.frame
-        for w in windows[..<idx]
-        where w.pid == window.pid && !isMainSized(w.frame) && !isStrip(w.frame) && w.frame.intersects(window.frame) {
-            frame = frame.union(w.frame)
+        for w in windows[..<idx] where w.pid == window.pid && !isStrip(w.frame) {
+            let small = !isMainSized(w.frame) && w.frame.intersects(window.frame)
+            if small || isContainedPopup(w, of: window) { frame = frame.union(w.frame) }
         }
         return frame
     }
 
-    /// The app's main window: the topmost main-sized window plus its attached popups.
-    /// Falls back to the topmost non-strip window when the app only shows small ones.
+    /// The app's main window: the topmost main-sized window that isn't a popup of a window
+    /// below it, plus its attached popups. Falls back to the topmost non-strip window when the
+    /// app only shows small ones.
     public static func mainWindow(of pid: Int32, in windows: [WindowInfo]) -> WindowInfo? {
         let own = windows.filter { $0.pid == pid }
-        guard let main = own.first(where: { isMainSized($0.frame) }) else {
+        let mains = own.filter { isMainSized($0.frame) }
+        guard var main = mains.first else {
             return own.first { !isStrip($0.frame) }
+        }
+        // A popup can sit on a popup (a dialog over a sign-in window): walk down to the real window.
+        while let parent = mains.drop(while: { $0.id != main.id }).dropFirst().first(where: { isContainedPopup(main, of: $0) }) {
+            main = parent
         }
         return WindowInfo(id: main.id, pid: pid, frame: attachedFrame(of: main, in: windows))
     }

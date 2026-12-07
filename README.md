@@ -87,6 +87,7 @@ Unplug, play a video, and choose **Measure Power Savings…** once. It switches 
 
 ```bash
 pixelfocus on | off | toggle
+pixelfocus on 25                # timed: turns itself off after 25 min (also 1h)
 pixelfocus pin | follow | crop | video | add
 pixelfocus app <bundle-id> <window|video|off|remove> [darkness]
 pixelfocus deep-focus [minutes|end]
@@ -105,6 +106,7 @@ pixelfocus://on        pixelfocus://off        pixelfocus://toggle
 pixelfocus://pin       pixelfocus://crop       pixelfocus://video
 pixelfocus://measure
 pixelfocus://darkness?value=80                 pixelfocus://auto-video?value=always
+pixelfocus://on?value=25
 ```
 
 If the app isn't running, `pixelfocus on` starts it.

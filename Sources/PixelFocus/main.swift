@@ -13,6 +13,7 @@ func printHelp() {
 
     Usage: pixelfocus <command>
       on | off | toggle   turn focus mode on / off
+      on <minutes>        turn on, and off again after that long (e.g. on 25, on 1h)
       pin                 pin the current window (stays visible when you click away)
       follow              follow whichever window is focused (default)
       crop                drag to choose exactly which area stays visible
