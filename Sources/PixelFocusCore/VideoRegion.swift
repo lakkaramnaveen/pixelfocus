@@ -56,6 +56,16 @@ public struct VideoCandidate: Equatable {
         if prefixes.contains(where: n.hasPrefix) { return true }
         return n.hasSuffix("-player") || n.hasSuffix("_player") || n.hasSuffix("video-player")
     }
+
+    /// Whether a button's label says the video is playing: its action is "Pause" (YouTube's
+    /// "Pause (k)", Chrome's and Safari's native controls, Vimeo, Twitch…), in common languages.
+    public static func isPauseLabel(_ label: String) -> Bool {
+        let l = label.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !l.isEmpty else { return false }
+        let prefixes = ["pause", "pausa", "pausieren", "mettre en pause", "pauzeren", "pauze",
+                        "пауза", "приостановить", "一時停止", "暂停", "暫停", "일시정지", "duraklat"]
+        return prefixes.contains { l.hasPrefix($0) } && !l.hasPrefix("pause all") && !l.hasPrefix("paused")
+    }
 }
 
 /// Picks the rectangle of the most likely video player inside a window.
@@ -71,13 +81,17 @@ public enum VideoRegionFinder {
     /// 1. Only on-screen, video-shaped, reasonably large, mostly visible candidates count.
     /// 2. Wrappers are dropped in favour of a substantial player candidate nested inside them, so
     ///    a page-wide "video-page" container never beats the actual player.
-    /// 3. Stronger evidence wins (`video` > `hinted` > `frame`); ties go to the larger area.
-    public static func best(_ candidates: [VideoCandidate], in window: CGRect) -> CGRect? {
-        bestIndex(candidates, in: window)?.rect
+    /// 3. A player that is *playing* wins: one with a "Pause" button inside it (`pauseButtons`,
+    ///    the frames of buttons whose label is `VideoCandidate.isPauseLabel`). With two players on
+    ///    a page, that's the one you're watching, not the biggest.
+    /// 4. Stronger evidence wins (`video` > `hinted` > `frame`); ties go to the larger area.
+    public static func best(_ candidates: [VideoCandidate], in window: CGRect, pauseButtons: [CGRect] = []) -> CGRect? {
+        bestIndex(candidates, in: window, pauseButtons: pauseButtons)?.rect
     }
 
     /// Like `best`, plus the winner's index, so callers can cache the element behind it.
-    public static func bestIndex(_ candidates: [VideoCandidate], in window: CGRect) -> (index: Int, rect: CGRect)? {
+    public static func bestIndex(_ candidates: [VideoCandidate], in window: CGRect,
+                                 pauseButtons: [CGRect] = []) -> (index: Int, rect: CGRect)? {
         let usable: [(i: Int, c: VideoCandidate, visible: CGRect)] = candidates.enumerated().compactMap { i, c in
             let v = c.frame.intersection(window)
             guard !v.isNull, v.width >= minSize.width, v.height >= minSize.height,
@@ -95,7 +109,12 @@ public enum VideoRegionFinder {
             }
         }
 
+        func playing(_ c: VideoCandidate) -> Bool {
+            pauseButtons.contains { c.frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+        }
         return innermost.max { a, b in
+            let pa = playing(a.c), pb = playing(b.c)
+            if pa != pb { return !pa }
             if a.c.kind != b.c.kind { return a.c.kind < b.c.kind }
             return area(a.visible) < area(b.visible)
         }.map { ($0.i, $0.visible) }

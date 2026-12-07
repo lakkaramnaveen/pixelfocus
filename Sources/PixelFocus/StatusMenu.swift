@@ -88,6 +88,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(item(on ? "Turn Off Focus Mode" : "Turn On Focus Mode", #selector(AppDelegate.toggle), s.key(.toggle)))
         if !app.deepFocus.isActive { menu.addItem(timerItem(app: app, on: on)) }
+        let stats = focus.liveStats
+        let now = Date()
+        if !stats.days.isEmpty || on {
+            let line = NSMenuItem(title: stats.summary(now: now), action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            line.toolTip = "Last 7 days: \(FocusStats.format(stats.seconds(lastDays: 7, now: now))). "
+                + "A day counts toward the streak with \(FocusStats.format(FocusStats.dailyGoal)) of focus."
+            menu.addItem(line)
+        }
         menu.addItem(.separator())
 
         var isPin = false, isCrop = false, isVideo = false, isMulti = false

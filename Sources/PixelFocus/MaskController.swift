@@ -92,9 +92,45 @@ final class MaskController {
     private var pool: [MaskPane] = []
     private var cornerPool: [CornerPane] = []
     var onDoubleClick: (() -> Void)?
+    /// Bumped by every apply/hide, so a fade-out that finishes after a newer apply leaves it alone.
+    private var generation = 0
 
-    func apply(rects: [CGRect], corners: [CornerPatch] = [], opacity: CGFloat, blockClicks: Bool) {
-        applyCorners(corners, opacity: opacity)
+    /// How a change is shown: instantly, or with the lit area sliding (window switch) and the
+    /// black fading in (focus turned on).
+    enum Transition { case instant, animated }
+    static let slideDuration: TimeInterval = 0.18
+    static let fadeDuration: TimeInterval = 0.22
+
+    private var visibleCount: Int { pool.filter(\.isVisible).count }
+    private var visibleCornerCount: Int { cornerPool.filter(\.isVisible).count }
+
+    func apply(rects: [CGRect], corners: [CornerPatch] = [], opacity: CGFloat, blockClicks: Bool,
+               transition: Transition = .instant) {
+        generation += 1
+        let wasHidden = visibleCount == 0
+        // Sliding works pane by pane, so only when the tiling keeps its shape (same pane count);
+        // otherwise, or when the panes are just appearing, jump (and fade in instead).
+        let slide = transition == .animated && !wasHidden && rects.count == visibleCount
+            && corners.count == visibleCornerCount
+        let fadeIn = transition == .animated && wasHidden && !rects.isEmpty
+        if slide {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = Self.slideDuration
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                for (p, r) in zip(pool, rects) {
+                    p.ignoresMouseEvents = !blockClicks
+                    p.alphaValue = opacity
+                    if p.frame != r { p.animator().setFrame(r, display: true) }
+                }
+                for (p, c) in zip(cornerPool, corners) {
+                    p.alphaValue = opacity
+                    if p.corner != c.corner { p.corner = c.corner }
+                    if p.frame != c.rect { p.animator().setFrame(c.rect, display: true) }
+                }
+            }
+            return
+        }
+        applyCorners(corners, opacity: fadeIn ? 0 : opacity)
         while pool.count < rects.count {
             let p = MaskPane()
             p.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
@@ -103,17 +139,24 @@ final class MaskController {
         // Resize all panes first, then show; avoids a frame where a pane covers the hole.
         for (p, r) in zip(pool, rects) {
             p.ignoresMouseEvents = !blockClicks
-            p.alphaValue = opacity
+            Self.setAlpha(p, fadeIn ? 0 : opacity)   // transparent before it's shown, when fading in
             if p.frame != r { p.setFrame(r, display: false) }
         }
         for p in pool.prefix(rects.count) where !p.isVisible { p.orderFrontRegardless() }
         for p in pool.dropFirst(rects.count) where p.isVisible { p.orderOut(nil) }
+        if fadeIn {
+            let shown = Array(pool.prefix(rects.count)) as [NSWindow] + Array(cornerPool.prefix(corners.count))
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = Self.fadeDuration
+                shown.forEach { $0.animator().alphaValue = opacity }
+            }
+        }
     }
 
     private func applyCorners(_ corners: [CornerPatch], opacity: CGFloat) {
         while cornerPool.count < corners.count { cornerPool.append(CornerPane()) }
         for (p, c) in zip(cornerPool, corners) {
-            p.alphaValue = opacity
+            Self.setAlpha(p, opacity)
             if p.corner != c.corner { p.corner = c.corner }
             if p.frame != c.rect { p.setFrame(c.rect, display: true) }
         }
@@ -121,9 +164,35 @@ final class MaskController {
         for p in cornerPool.dropFirst(corners.count) where p.isVisible { p.orderOut(nil) }
     }
 
+    /// Sets a pane's darkness at once, replacing any fade still running on it (a plain
+    /// assignment could be overwritten by the fade's next step).
+    private static func setAlpha(_ w: NSWindow, _ a: CGFloat) {
+        guard w.alphaValue != a else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            w.animator().alphaValue = a
+        }
+    }
+
     func hide() {
+        generation += 1
         pool.forEach { $0.orderOut(nil) }
         cornerPool.forEach { $0.orderOut(nil) }
+    }
+
+    /// Fades the black out, then hides it (unless something was shown again meanwhile).
+    func fadeOut() {
+        let shown = (pool as [NSWindow] + cornerPool).filter(\.isVisible)
+        guard !shown.isEmpty else { return }
+        generation += 1
+        let g = generation
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = Self.fadeDuration
+            shown.forEach { $0.animator().alphaValue = 0 }
+        }, completionHandler: { [weak self] in
+            guard let self, self.generation == g else { return }
+            self.hide()
+        })
     }
 
     /// Drop cached panes, e.g. after a display configuration change.

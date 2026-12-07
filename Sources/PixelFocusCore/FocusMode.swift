@@ -131,7 +131,8 @@ public struct Resolution: Equatable {
     public var holes: [Hole]
     public var mode: FocusMode
     public var event: ResolutionEvent?
-    /// How many of `holes` (at the end) are picture-in-picture windows rather than the mode's own.
+    /// How many of `holes` (at the end) are extra windows lit on top of the mode's own areas:
+    /// picture-in-picture videos, pop-ups and system dialogs.
     public var pictureInPictureCount = 0
 
     /// The single lit area of the one-area modes.
@@ -177,7 +178,18 @@ public struct HoleResolver {
             .map { Hole(rect: $0.frame.insetBy(dx: -padding, dy: -padding), isWindow: true) }
             .filter { p in !r.holes.contains { $0.rect.contains(p.rect) } }
         r.holes += pip
-        r.pictureInPictureCount = pip.count
+        var extra = pip
+        // Pop-ups and floating windows (Deep Focus: only allowed apps'), then system dialogs
+        // (always: a Wi-Fi sign-in page or password prompt must never be hidden).
+        let floating = source.floatingWindows().filter { $0.pid != selfPID && allowsPictureInPicture($0) }
+        let dialogs = source.systemDialogWindows().filter { $0.pid != selfPID }
+        for w in floating + dialogs {
+            let h = Hole(rect: w.frame, isWindow: true)
+            if r.holes.contains(where: { $0.rect.contains(h.rect) }) { continue }
+            r.holes.append(h)
+            extra.append(h)
+        }
+        r.pictureInPictureCount = extra.count
         return r
     }
 
@@ -207,7 +219,14 @@ public struct HoleResolver {
 
         switch mode {
         case .follow:
-            return Resolution(hole: focusedHole(), mode: mode)
+            // The front app's own pop-ups that sit away from its window (not merged into it).
+            var holes = focusedHole().map { [Hole(rect: $0, isWindow: true)] } ?? []
+            if let pid = source.frontmostPID, pid != selfPID, let main = WindowSelector.mainWindow(of: pid, in: windows) {
+                for w in WindowSelector.detachedPopups(of: main, in: windows) {
+                    holes.append(Hole(rect: padded(w.frame), isWindow: true))
+                }
+            }
+            return Resolution(holes: holes, mode: mode)
         case .pin(let id):
             return track(id) { padded(WindowSelector.attachedFrame(of: $0, in: windows)) }
         case .crop(let anchor?, let rel):
