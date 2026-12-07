@@ -66,6 +66,11 @@ final class Settings: ObservableObject {
     /// Light only the video player (not the whole window) when focusing on a video.
     /// Needs Accessibility permission; without it we fall back to the whole window.
     @Published var videoOnly: Bool        { didSet { d.set(videoOnly, forKey: "videoOnly") } }
+    /// Point at the Dock's edge to light the Dock while focus mode is on.
+    @Published var revealDock: Bool       { didSet { d.set(revealDock, forKey: "revealDock") } }
+    /// Slide the lit area between windows and fade the blackout in and out
+    /// (never while dragging, and never with Reduce Motion on).
+    @Published var animations: Bool       { didSet { d.set(animations, forKey: "animations") } }
     /// Black out the desktop showing through a window's rounded corners.
     @Published var roundCorners: Bool     { didSet { d.set(roundCorners, forKey: "roundCorners") } }
     /// Per-app customizations (behavior and darkness), in the order the user added them.
@@ -92,7 +97,7 @@ final class Settings: ObservableObject {
             "opacity": 1.0, "padding": 0.0, "blockClicks": true, "doubleClickExit": true,
             "showHints": true, "enableOnLaunch": false, "hasOnboarded": false,
             "keepMenuBar": false, "builtInOnly": false, "autoOnBattery": false, "autoVideo": AutoVideoMode.onBattery.rawValue,
-            "videoOnly": true, "roundCorners": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": false, "autoCheckUpdates": true,
+            "videoOnly": true, "roundCorners": true, "revealDock": true, "animations": true, "deepFocusMinutes": 50, "deepFocusWiFiOff": false, "autoCheckUpdates": true,
         ])
         // Validate numbers read back from disk: a hand-edited or corrupted value (NaN, 0, 1e30, -5)
         // must not reach the mask's alpha, the hole's padding, or an Int() conversion.
@@ -111,6 +116,8 @@ final class Settings: ObservableObject {
         autoVideo = AutoVideoMode(rawValue: d.string(forKey: "autoVideo") ?? "") ?? .onBattery
         videoOnly = d.bool(forKey: "videoOnly")
         roundCorners = d.bool(forKey: "roundCorners")
+        revealDock = d.bool(forKey: "revealDock")
+        animations = d.bool(forKey: "animations")
         menuBarCounter = MenuBarCounter(rawValue: d.string(forKey: "menuBarCounter") ?? "") ?? .allTime
         appRules = (d.data(forKey: "appRules").flatMap { try? JSONDecoder().decode([AppRule].self, from: $0) } ?? [])
             .filter { !$0.bundleID.isEmpty }
@@ -143,7 +150,7 @@ final class Settings: ObservableObject {
     func resetAll() {
         opacity = 1; padding = 0; blockClicks = true; doubleClickExit = true
         showHints = true; enableOnLaunch = false; keepMenuBar = false; builtInOnly = false; autoOnBattery = false; autoOnBatteryBelow = 0
-        autoVideo = .onBattery; videoOnly = true; roundCorners = true; autoCheckUpdates = true
+        autoVideo = .onBattery; videoOnly = true; roundCorners = true; revealDock = true; animations = true; autoCheckUpdates = true
         resetHotKeys()
     }
 }

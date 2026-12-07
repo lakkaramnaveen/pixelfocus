@@ -59,6 +59,10 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 | **Strips are not windows** | Windows more than 5:1 are toolbars (Chrome's full-screen toolbar is a separate 1728×158 window listed as on screen even from other desktops). They're never chosen as the main window and never merged into the hole. |
 | **Open at Login = plain per-user launch agent** | `~/Library/LaunchAgents/com.pixelfocus.app.login.plist` with `KeepAlive {SuccessfulExit: false}`: launchd starts PixelFocus at login and restarts it after a crash, but not after a normal quit (exit 0). Not `SMAppService`: `.mainApp` can't restart, and `.agent` pins the job to the registering code signature, which ad-hoc builds change on every build (after an update, spawn failed with `EX_CONFIG`). A copy opened from Finder hands over (`launchctl kickstart`, then waits until launchd reports the agent's pid); the agent's instance waits for it to exit. If launchd can't start the agent, the Finder copy keeps running, so there's never zero instances. Only copies in /Applications or ~/Applications hand over, so dev builds run as themselves. |
 | **Video rescans: cached element + backoff** | The player's `AXUIElement` is cached, so a recheck is one AX read (0.1 ms) instead of a page walk (~80 ms). A full scan runs on clicks (they may switch tabs) and every 30 s. With no player, the wait doubles up to 32 s (`RescanBackoff`). |
+| **Dock reveal without a mouse monitor** | A 2-pt, 1 %-black strip on the Dock's edge (above the mask) gets `mouseEntered` from the window server, so nothing runs until the pointer gets there. The Dock's area then becomes a real hole (the Dock's own auto-show trigger needs the pointer) and an 8 Hz check closes it 0.5 s after the pointer leaves. Size: the `visibleFrame` band, or for an auto-hiding Dock an estimate from `com.apple.dock` tile/magnified size. Edges shared with another display get no strip. |
+| **Playing player = "Pause" button inside it** | Players label their play/pause button with its *action*, so a "Pause" button (YouTube's "Pause (k)", native controls, several languages) inside a candidate means it's playing; that beats evidence kind and size. Collected during the same walk (two more attributes per node), so no extra scan. |
+| **Slides and fades, pane by pane** | A window switch animates each pane to its new frame (0.18 s) when the tiling keeps its shape; otherwise it jumps. Never while dragging (the hole must stick to the window), never for the Dock, and never with Reduce Motion. Fades use a generation counter so a fade-out finishing after focus came back on doesn't hide it. |
+| **Focus stats per local day** | `FocusStats` (pure) splits sessions at midnight and keeps ~400 days. Recorded when focus turns off or displays sleep (a sleeping display isn't focus). Streak: days with ≥ 25 min, not broken until today is over. |
 | **AX ↔ window-server matching by id** | `_AXUIElementGetWindow` (private but long-stable; used by Rectangle, yabai and AltTab) gives the exact window id. Frames alone are ambiguous: two maximized windows share one. Frame matching remains only as a fallback. |
 
 ## Behavior rules (see `HoleResolver`)
@@ -78,8 +82,8 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 
 ## Known limitations
 
-- The Dock is covered while focus mode is on (use ⌘-Tab, or turn it off).
+- The Dock is covered while focus mode is on, until you point at its edge (or use ⌘-Tab).
 - Deep Focus can't block websites inside an allowed browser (turn Wi-Fi off for that), and a force-quit PixelFocus leaves Wi-Fi off until it next launches or you switch it on.
-- Focus on Video picks the largest player on screen; with two players visible it can't tell which one is playing.
+- Focus on Video prefers the player showing a "Pause" button (the one playing). Players without accessible controls (a bare `<video>`) give no such signal; among those it picks the largest.
 - Picture-in-picture windows float on their own level and are not treated as the target window.
 - Saving power from black pixels needs a mini-LED (XDR) or OLED display. On a plain LCD, lower the brightness.

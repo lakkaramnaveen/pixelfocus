@@ -129,10 +129,13 @@ final class VideoLocator {
             guard let ax else { continue }
             var candidates: [VideoCandidate] = []
             var elements: [AXUIElement] = []
+            var pauseButtons: [CGRect] = []
             var budget = nodeBudget
             walk(ax, windowCG: Self.toCG(win.frame, primaryHeight: primaryHeight), primaryHeight: primaryHeight,
-                 budget: &budget, deadline: deadline, into: &candidates, elements: &elements)
-            if let best = VideoRegionFinder.bestIndex(candidates, in: win.frame) {
+                 budget: &budget, deadline: deadline, into: &candidates, elements: &elements,
+                 pauseButtons: &pauseButtons)
+            // A player showing a "Pause" button is the one playing: it wins over a bigger paused one.
+            if let best = VideoRegionFinder.bestIndex(candidates, in: win.frame, pauseButtons: pauseButtons) {
                 cached = (pid, win.id, elements[best.index], candidates[best.index].kind)
                 return Hit(windowID: win.id, rect: best.rect)
             }
@@ -153,13 +156,15 @@ final class VideoLocator {
     }
 
     private static let attrs = [kAXRoleAttribute, kAXRoleDescriptionAttribute, kAXPositionAttribute,
-                                kAXSizeAttribute, kAXChildrenAttribute, "AXDOMClassList", "AXDOMIdentifier"] as CFArray
+                                kAXSizeAttribute, kAXChildrenAttribute, "AXDOMClassList", "AXDOMIdentifier",
+                                kAXDescriptionAttribute, kAXTitleAttribute] as CFArray
 
     /// Depth-first, pre-order walk with an explicit stack: page trees can nest thousands of levels
     /// deep, and recursion on a background thread (512 KB stack) could overflow. Stops at the
     /// node budget or the deadline (a frozen app answers each call only after the timeout).
     private func walk(_ root: AXUIElement, windowCG: CGRect, primaryHeight: CGFloat, budget: inout Int,
-                      deadline: Date, into out: inout [VideoCandidate], elements: inout [AXUIElement]) {
+                      deadline: Date, into out: inout [VideoCandidate], elements: inout [AXUIElement],
+                      pauseButtons: inout [CGRect]) {
         var stack: [(element: AXUIElement, webDepth: Int)] = [(root, 0)]
         while let (e, webDepth) = stack.popLast(), budget > 0 {
             budget -= 1
@@ -167,7 +172,7 @@ final class VideoLocator {
 
             var raw: CFArray?
             guard AXUIElementCopyMultipleAttributeValues(e, Self.attrs, [], &raw) == .success,
-                  let v = raw as? [AnyObject], v.count == 7 else { continue }
+                  let v = raw as? [AnyObject], v.count == 9 else { continue }
             // Missing attributes come back as AXValue errors, not nil; the casts below filter them.
             let role = v[0] as? String ?? ""
             let depth = role == "AXWebArea" ? webDepth + 1 : webDepth
@@ -177,6 +182,11 @@ final class VideoLocator {
             if let cg, cg.width > 0, cg.height > 0 {
                 // Off-window subtrees (other tabs' content, scrolled-away parts) can't hold our player.
                 if !cg.intersects(windowCG) { continue }
+                // Play/pause buttons tell which player is playing (labelled with their action).
+                if role == "AXButton" || role == "AXToggleButton" || role == "AXCheckBox",
+                   [v[7], v[8]].contains(where: { ($0 as? String).map(VideoCandidate.isPauseLabel) == true }) {
+                    pauseButtons.append(Geometry.cgToAppKit(cg, primaryHeight: primaryHeight))
+                }
                 if let c = VideoCandidate.classify(
                     frame: Geometry.cgToAppKit(cg, primaryHeight: primaryHeight), role: role,
                     roleDescription: v[1] as? String ?? "", domClasses: v[5] as? [String] ?? [],

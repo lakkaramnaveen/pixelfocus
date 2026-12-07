@@ -39,6 +39,20 @@ final class FocusController {
     private let source = SystemWindowSource()
     private let mask = MaskController()
     private let policy = PollingPolicy()
+    private let dock = DockRevealer()
+    /// The Dock's area while the pointer is on it (lit on top of the mode's own areas).
+    private var dockArea: CGRect?
+    /// Last mouse drag (moving or resizing a window): the hole must stick to it, not slide.
+    private var lastDrag: TimeInterval?
+
+    /// Focus time per day; the session in progress is added when focus turns off.
+    private(set) var stats: FocusStats = {
+        UserDefaults.standard.data(forKey: "focusStats").flatMap { try? JSONDecoder().decode(FocusStats.self, from: $0) }
+            ?? FocusStats()
+    }()
+    private var enabledSince: Date?
+    /// Stats including the session still running (for the menu).
+    var liveStats: FocusStats { stats.including(sessionFrom: enabledSince, now: Date()) }
 
     /// What's lit right now (one area, or several in multi mode).
     private var holes: [Hole] = []
@@ -60,6 +74,11 @@ final class FocusController {
 
     init(settings: Settings) {
         self.settings = settings
+        dock.onChange = { [weak self] area in
+            self?.dockArea = area
+            self?.dockChanged = true
+            self?.invalidate()
+        }
         let ws = NSWorkspace.shared.notificationCenter
         let nc = NotificationCenter.default
         func on(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping () -> Void) {
@@ -71,6 +90,7 @@ final class FocusController {
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
         on(nc, NSApplication.didChangeScreenParametersNotification) { [weak self] in
             self?.mask.reset()
+            self?.dock.remove()   // strips sit on screen edges; reinstalled for the new layout
             self?.dropOffscreenCrops()
             self?.invalidate()
         }
@@ -89,18 +109,34 @@ final class FocusController {
         // measurement can never leave the mask stuck hidden.
         suspended = false
         if on {
+            enabledSince = Date()
             installMouseMonitor()
             invalidate()
         } else {
+            recordSession()
             timer?.invalidate(); timer = nil
             removeMouseMonitor()
-            mask.hide()
+            dock.remove()
+            if animates { mask.fadeOut() } else { mask.hide() }
             mode = .follow
             holes = []
             modeHole = nil
             appliedRects = []
         }
         onStateChange?()
+    }
+
+    /// Adds the session since `enabledSince` to the stats and saves them.
+    private func recordSession() {
+        guard let start = enabledSince else { return }
+        enabledSince = nil
+        stats.record(from: start, to: Date())
+        UserDefaults.standard.set(try? JSONEncoder().encode(stats), forKey: "focusStats")
+    }
+
+    /// Whether changes may be animated: the setting is on and Reduce Motion is off.
+    private var animates: Bool {
+        settings.animations && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
     /// Switches mode and turns focus mode on if needed.
@@ -130,6 +166,7 @@ final class FocusController {
     func suspend() {
         suspended = true
         timer?.invalidate(); timer = nil
+        dock.remove()
         mask.hide()
     }
 
@@ -202,6 +239,8 @@ final class FocusController {
         mode = result.mode
         if let e = result.event { onEvent?(e) }
 
+        syncDock()
+
         if blackoutPaused {
             holes = result.holes
             needsApply = true      // re-apply once the pause ends
@@ -215,17 +254,38 @@ final class FocusController {
             lastChange = now
             let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly)
             let keepMenuBar = settings.keepMenuBar || forceMenuBar
-            let rects = MaskLayout.rects(screens: screens, holes: holes.map(\.rect), keepMenuBar: keepMenuBar)
+            let lit = holes.map(\.rect) + (dockArea.map { [$0] } ?? [])
+            let rects = MaskLayout.rects(screens: screens, holes: lit, keepMenuBar: keepMenuBar)
             // Round corners only for areas that are whole windows (not crops or video players).
             let corners = settings.roundCorners
                 ? MaskLayout.cornerPatches(screens: screens, holes: holes,
                                            radius: Self.windowCornerRadius + CGFloat(settings.padding),
                                            keepMenuBar: keepMenuBar)
+                    .filter { c in dockArea.map { !$0.intersects(c.rect) } ?? true }
                 : []
-            mask.apply(rects: rects, corners: corners, opacity: CGFloat(opacity), blockClicks: settings.blockClicks)
+            // Slide on window switches and scrolls; never while a window is being dragged or
+            // resized (the hole must stick to it), nor while the Dock comes and goes.
+            let dragging = lastDrag.map { now - $0 < policy.interactionWindow } ?? false
+            let transition: MaskController.Transition = animates && !dragging && !dockChanged ? .animated : .instant
+            dockChanged = false
+            mask.apply(rects: rects, corners: corners, opacity: CGFloat(opacity), blockClicks: settings.blockClicks,
+                       transition: transition)
             appliedRects = rects
         }
         if modeChanged { onStateChange?() }
+    }
+
+    private var dockChanged = false
+
+    /// Hot strips at the Dock's edge while the blackout is showing and the setting is on.
+    private func syncDock() {
+        let want = settings.revealDock && isActive && !blackoutPaused
+        if want && !dock.isInstalled {
+            let covered = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly).map(\.frame)
+            dock.install(screens: NSScreen.screens.filter { covered.contains($0.frame) })
+        } else if !want && dock.isInstalled {
+            dock.remove()
+        }
     }
 
     /// One-shot timers rescheduled after every tick, so the rate can change between ticks.
@@ -251,6 +311,7 @@ final class FocusController {
             matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in
             guard let self, self.isActive else { return }
             self.lastInteraction = self.now
+            if e.type == .leftMouseDragged { self.lastDrag = self.now }
             if e.type != .leftMouseDragged { self.refresh() }   // click = maybe a focus change; up = drop
             // Only pull the next tick *earlier*. Rescheduling on every drag event (~120 Hz) would
             // keep pushing the timer out so it never fires.
@@ -270,7 +331,9 @@ final class FocusController {
         displaysAsleep = asleep
         if asleep {
             timer?.invalidate(); timer = nil
+            recordSession()   // a sleeping display isn't focus time; this also saves it so far
         } else {
+            if isEnabled, enabledSince == nil { enabledSince = Date() }
             mask.reset()
             invalidate()
         }

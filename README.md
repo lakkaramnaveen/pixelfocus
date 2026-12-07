@@ -29,6 +29,7 @@ From a clone: `./install.sh`. To remove everything: `./uninstall.sh`.
 | **Deep Focus** | ⌃⌥⌘D | Restricted session for reading or studying: only the apps you choose can be used, Wi-Fi goes off, for 25 / 50 / 90 min or until you end it. |
 | **Quit** | ⌃⌥⌘Q | Quit instantly. |
 | **Exit** | double-click black | Turn focus mode off. |
+| **Dock** | point at its edge | The Dock lights up while the pointer is on it, then goes dark again. |
 
 Everything is also in the menu-bar icon. All shortcuts can be changed in **Settings**.
 

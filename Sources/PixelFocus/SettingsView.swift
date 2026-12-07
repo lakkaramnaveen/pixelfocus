@@ -185,6 +185,10 @@ struct SettingsView: View {
                     .help("External monitors stay normal: they don't run on the battery. With the lid closed, nothing is blacked out.")
                 Toggle("Match rounded window corners", isOn: $settings.roundCorners)
                     .help("Blacks out the desktop that would show through the window's rounded corners.")
+                Toggle("Show the Dock when you point at it", isOn: $settings.revealDock)
+                    .help("Move the pointer to the Dock's edge: the Dock lights up until you move away.")
+                Toggle("Animate switching windows", isOn: $settings.animations)
+                    .help("The lit area slides to the next window and the blackout fades in and out. Off while dragging, and when Reduce Motion is on.")
                 Picker("Clicks on black area", selection: $settings.blockClicks) {
                     Text("Blocked (safer)").tag(true)
                     Text("Pass through").tag(false)

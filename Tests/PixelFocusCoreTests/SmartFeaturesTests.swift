@@ -1,0 +1,135 @@
+import XCTest
+@testable import PixelFocusCore
+
+final class FocusStatsTests: XCTestCase {
+    var cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        return c
+    }()
+    func date(_ d: Int, _ h: Int, _ m: Int = 0) -> Date {
+        cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h, minute: m))!
+    }
+
+    func testSplitsAcrossMidnight() {
+        var s = FocusStats()
+        s.record(from: date(6, 23, 30), to: date(7, 0, 45), calendar: cal)
+        XCTAssertEqual(s.seconds(on: date(6, 12), calendar: cal), 30 * 60)
+        XCTAssertEqual(s.seconds(on: date(7, 12), calendar: cal), 45 * 60)
+    }
+
+    func testIgnoresBackwardsAndHugeSessions() {
+        var s = FocusStats()
+        s.record(from: date(7, 10), to: date(7, 9), calendar: cal)
+        s.record(from: date(1, 0), to: date(7, 0), calendar: cal)   // 6 days: a clock jump
+        XCTAssertTrue(s.days.isEmpty)
+    }
+
+    func testStreakSurvivesUntilTheDayIsOver() {
+        var s = FocusStats()
+        for d in 4...6 { s.record(from: date(d, 9), to: date(d, 9, 30), calendar: cal) }
+        // Today (7th) only 10 min so far: the streak is still 3, not broken.
+        s.record(from: date(7, 8), to: date(7, 8, 10), calendar: cal)
+        XCTAssertEqual(s.streak(asOf: date(7, 12), calendar: cal), 3)
+        s.record(from: date(7, 10), to: date(7, 10, 20), calendar: cal)   // 30 min today
+        XCTAssertEqual(s.streak(asOf: date(7, 12), calendar: cal), 4)
+        // A missed day breaks it.
+        XCTAssertEqual(s.streak(asOf: date(9, 12), calendar: cal), 0)
+    }
+
+    func testShortDayDoesNotCount() {
+        var s = FocusStats()
+        s.record(from: date(6, 9), to: date(6, 9, 24), calendar: cal)
+        XCTAssertEqual(s.streak(asOf: date(7, 12), calendar: cal), 0)
+    }
+
+    func testIncludingRunningSessionDoesNotChangeStored() {
+        let s = FocusStats()
+        let live = s.including(sessionFrom: date(7, 9), now: date(7, 10), calendar: cal)
+        XCTAssertEqual(live.seconds(on: date(7, 12), calendar: cal), 3600)
+        XCTAssertTrue(s.days.isEmpty)
+    }
+
+    func testSummaryAndFormat() {
+        XCTAssertEqual(FocusStats.format(0), "0 min")
+        XCTAssertEqual(FocusStats.format(30), "< 1 min")
+        XCTAssertEqual(FocusStats.format(45 * 60), "45 min")
+        XCTAssertEqual(FocusStats.format(3600), "1 h")
+        XCTAssertEqual(FocusStats.format(3600 + 5 * 60), "1 h 5 min")
+        var s = FocusStats()
+        s.record(from: date(6, 9), to: date(6, 10), calendar: cal)
+        s.record(from: date(7, 9), to: date(7, 9, 10), calendar: cal)
+        XCTAssertEqual(s.summary(now: date(7, 12), calendar: cal),
+                       "Focused today: 10 min · 1-day streak · 15 min to keep it")
+        XCTAssertEqual(s.seconds(lastDays: 7, now: date(7, 12), calendar: cal), 70 * 60)
+    }
+
+    func testCodableRoundTrip() throws {
+        var s = FocusStats()
+        s.record(from: date(7, 9), to: date(7, 10), calendar: cal)
+        XCTAssertEqual(try JSONDecoder().decode(FocusStats.self, from: JSONEncoder().encode(s)), s)
+    }
+}
+
+final class PlayingVideoTests: XCTestCase {
+    let window = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+
+    func testPauseLabels() {
+        for l in ["Pause (k)", "pause", "Pausa", "Pausieren", "Mettre en pause", "一時停止"] {
+            XCTAssertTrue(VideoCandidate.isPauseLabel(l), l)
+        }
+        for l in ["Play (k)", "play", "", "Paused", "Pause all downloads", "Mute"] {
+            XCTAssertFalse(VideoCandidate.isPauseLabel(l), l)
+        }
+    }
+
+    func testPlayingPlayerBeatsBiggerPausedOne() {
+        let big = VideoCandidate(frame: CGRect(x: 0, y: 300, width: 1100, height: 620), kind: .video)
+        let small = VideoCandidate(frame: CGRect(x: 1120, y: 300, width: 460, height: 260), kind: .video)
+        XCTAssertEqual(VideoRegionFinder.best([big, small], in: window), big.frame)   // no signal: biggest
+        let pause = CGRect(x: 1130, y: 310, width: 30, height: 30)   // inside the small player
+        XCTAssertEqual(VideoRegionFinder.best([big, small], in: window, pauseButtons: [pause]), small.frame)
+    }
+
+    func testPauseButtonOutsidePlayersChangesNothing() {
+        let big = VideoCandidate(frame: CGRect(x: 0, y: 300, width: 1100, height: 620), kind: .video)
+        let small = VideoCandidate(frame: CGRect(x: 1120, y: 300, width: 460, height: 260), kind: .video)
+        let elsewhere = CGRect(x: 10, y: 10, width: 30, height: 30)   // e.g. an audio player's button
+        XCTAssertEqual(VideoRegionFinder.best([big, small], in: window, pauseButtons: [elsewhere]), big.frame)
+    }
+}
+
+final class DockRevealTests: XCTestCase {
+    let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+
+    func testAreaFromVisibleFrameWhenDockIsShown() {
+        let visible = CGRect(x: 0, y: 70, width: 1728, height: 1014)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: nil),
+                       CGRect(x: 0, y: 0, width: 1728, height: 70))
+    }
+
+    func testAreaEstimatedWhenDockHides() {
+        let visible = CGRect(x: 0, y: 0, width: 1728, height: 1084)   // auto-hide: no band
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: nil).height, 56)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: 90).height, 112)
+        let left = DockReveal.area(screen: screen, visible: visible, edge: .left, tileSize: 48, magnifiedSize: nil)
+        XCTAssertEqual(left, CGRect(x: 0, y: 0, width: 70, height: 1117))
+        let right = DockReveal.area(screen: screen, visible: visible, edge: .right, tileSize: 48, magnifiedSize: nil)
+        XCTAssertEqual(right.maxX, screen.maxX)
+    }
+
+    func testNoStripOnEdgesSharedWithAnotherDisplay() {
+        let below = CGRect(x: 0, y: -1080, width: 1920, height: 1080)    // monitor under the laptop
+        let strips = DockReveal.hotStrips(screens: [screen, below], edge: .bottom)
+        XCTAssertEqual(strips, [CGRect(x: 0, y: -1080, width: 1920, height: 2)])
+        let side = CGRect(x: 1728, y: 0, width: 1920, height: 1080)     // monitor to the right
+        XCTAssertEqual(DockReveal.hotStrips(screens: [screen, side], edge: .bottom).count, 2)
+        XCTAssertEqual(DockReveal.hotStrips(screens: [screen, side], edge: .right), [CGRect(x: 3646, y: 0, width: 2, height: 1080)])
+    }
+
+    func testPointerLeftWithSlack() {
+        let area = CGRect(x: 0, y: 0, width: 1728, height: 56)
+        XCTAssertFalse(DockReveal.pointerLeft(CGPoint(x: 500, y: 60), area: area))
+        XCTAssertTrue(DockReveal.pointerLeft(CGPoint(x: 500, y: 120), area: area))
+    }
+}
