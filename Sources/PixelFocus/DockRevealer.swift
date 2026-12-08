@@ -5,8 +5,10 @@ import PixelFocusCore
 ///
 /// No global mouse monitoring: a 2-pt strip along the Dock's edge (above the mask) gets
 /// `mouseEntered` from the window server, so nothing runs until the pointer actually reaches the
-/// edge. Then the Dock's area becomes a lit hole (a real gap, so the Dock's own auto-show trigger
-/// receives the pointer), and a light 8 Hz check lets it go dark again shortly after the pointer leaves.
+/// edge. Then the mask opens over the Dock's area (a real gap, so the Dock's own auto-show trigger
+/// receives the pointer) and black panes fill it *under* the Dock, so only the Dock's icons show,
+/// magnified or not, with no lit rectangle around them. A light 8 Hz check closes it again shortly
+/// after the pointer leaves.
 final class DockRevealer {
     /// The lit Dock area, or nil. Set by this class; the controller lights it.
     var onChange: ((CGRect?) -> Void)?

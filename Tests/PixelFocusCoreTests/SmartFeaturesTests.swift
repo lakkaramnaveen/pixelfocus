@@ -103,25 +103,48 @@ final class DockRevealTests: XCTestCase {
     let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
 
     func testAreaFromVisibleFrameWhenDockIsShown() {
-        let visible = CGRect(x: 0, y: 70, width: 1728, height: 1014)
-        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: nil),
-                       CGRect(x: 0, y: 0, width: 1728, height: 70))
+        // A big Dock: its band is the area.
+        let visible = CGRect(x: 0, y: 140, width: 1728, height: 944)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 64, magnifiedSize: nil),
+                       CGRect(x: 0, y: 0, width: 1728, height: 140))
+    }
+
+    func testAreaReachesMagnifiedIconsAndTheirLabel() {
+        // Measured: a shown Dock, 34-pt icons magnifying to 54. Its 44-pt band would cut the
+        // magnified icons and the name label above them off.
+        let visible = CGRect(x: 0, y: 44, width: 1728, height: 1040)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: 54).height,
+                       54 + 22 + DockReveal.labelRoom)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: nil).height,
+                       34 + 22 + DockReveal.labelRoom)
     }
 
     func testAreaEstimatedWhenDockHides() {
         let visible = CGRect(x: 0, y: 0, width: 1728, height: 1084)   // auto-hide: no band
-        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: nil).height, 56)
-        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: 90).height, 112)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: nil).height, 92)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 34, magnifiedSize: 90).height, 148)
         let left = DockReveal.area(screen: screen, visible: visible, edge: .left, tileSize: 48, magnifiedSize: nil)
-        XCTAssertEqual(left, CGRect(x: 0, y: 0, width: 70, height: 1117))
+        XCTAssertEqual(left, CGRect(x: 0, y: 0, width: 106, height: 1117))
         let right = DockReveal.area(screen: screen, visible: visible, edge: .right, tileSize: 48, magnifiedSize: nil)
         XCTAssertEqual(right.maxX, screen.maxX)
     }
 
     func testCorruptedDockSizesAreIgnored() {
         let visible = CGRect(x: 0, y: 0, width: 1728, height: 1084)
-        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: .nan, magnifiedSize: .infinity).height, 24)
-        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 1e9, magnifiedSize: nil).height, 160)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: .nan, magnifiedSize: .infinity).height, 22 + DockReveal.labelRoom)
+        XCTAssertEqual(DockReveal.area(screen: screen, visible: visible, edge: .bottom, tileSize: 1e9, magnifiedSize: nil).height, 200)
+    }
+
+    func testBlackUnderTheDockLeavesTheLitWindowsAlone() {
+        // The Dock's band is black under the Dock (only the Dock shows), except where a lit
+        // window reaches into it.
+        let area = CGRect(x: 0, y: 0, width: 1728, height: 112)
+        XCTAssertEqual(DockReveal.underDock(area: area, holes: []), [area])
+        let window = CGRect(x: 100, y: 60, width: 800, height: 900)
+        let under = DockReveal.underDock(area: area, holes: [window])
+        XCTAssertFalse(under.contains { $0.intersects(window) })
+        XCTAssertEqual(under.reduce(0) { $0 + $1.width * $1.height }, 1728 * 112 - 800 * 52)
+        XCTAssertTrue(under.allSatisfy { area.contains($0) })
     }
 
     func testNoStripOnEdgesSharedWithAnotherDisplay() {
