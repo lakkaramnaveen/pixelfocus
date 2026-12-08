@@ -171,11 +171,14 @@ final class FocusController {
         WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
     }
 
+    /// The system picture-in-picture agent's processes (usually one; none until a PiP opens).
+    static func systemPiPPIDs() -> Set<Int32> {
+        Set(NSRunningApplication.runningApplications(withBundleIdentifier: PictureInPicture.systemAgent).map(\.processIdentifier))
+    }
+
     /// Whether the video `pid` is playing is shown in picture-in-picture right now.
     func isPlayingInPiP(_ pid: Int32) -> Bool {
-        let agents = Set(NSRunningApplication.runningApplications(withBundleIdentifier: PictureInPicture.systemAgent)
-            .map(\.processIdentifier))
-        return PictureInPicture.isPlayingInPiP(videoPID: pid, pipWindows: source.pictureInPictureWindows(), agentPIDs: agents)
+        PictureInPicture.isPlayingInPiP(videoPID: pid, pipWindows: source.pictureInPictureWindows(), agentPIDs: Self.systemPiPPIDs())
     }
 
     func windowInfo(id: UInt32) -> WindowInfo? {
@@ -212,9 +215,12 @@ final class FocusController {
         return v
     }()
 
+    private var isVideoMode: Bool { if case .video = mode { return true } else { return false } }
+
     private func refresh() {
         guard isActive else { return }
         let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding),
+                                    systemPiPPIDs: isVideoMode ? Self.systemPiPPIDs() : [],   // only video mode asks
                                     allowsPictureInPicture: allowsPictureInPicture)
         // `previous` is the mode's own area: a picture-in-picture window must never become it.
         let result = resolver.resolve(mode: mode, source: source, previous: modeHole)

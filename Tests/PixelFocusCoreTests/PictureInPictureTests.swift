@@ -87,6 +87,38 @@ final class PictureInPictureTests: XCTestCase {
         XCTAssertTrue(r.modeHoles.isEmpty)
     }
 
+    func testVideoModeGoesDarkWhileItsVideoIsInPiP() {
+        // The page shows only a "playing in picture in picture" placeholder: light the PiP alone.
+        let src = FakeSource()
+        let page = WindowInfo(id: 1, pid: 100, frame: CGRect(x: 0, y: 0, width: 1200, height: 800))
+        let pip = WindowInfo(id: 9, pid: 100, frame: CGRect(x: 1300, y: 50, width: 480, height: 270))
+        src.windows = [page]; src.frontmostPID = 100; src.pip = [pip]
+        let mode = FocusMode.video(window: 1, rect: CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5))
+        let r = HoleResolver(selfPID: 1).resolve(mode: mode, source: src, previous: nil)
+        XCTAssertEqual(r.holes.map(\.rect), [pip.frame])
+        XCTAssertTrue(r.modeHoles.isEmpty)
+        XCTAssertEqual(r.mode, mode, "stays in video mode, so closing PiP lights the player again")
+
+        src.pip = []
+        XCTAssertEqual(HoleResolver(selfPID: 1).resolve(mode: mode, source: src, previous: nil).holes.count, 1)
+    }
+
+    func testVideoModeKeepsThePlayerForOtherPiPs() {
+        let src = FakeSource()
+        src.windows = [WindowInfo(id: 1, pid: 100, frame: CGRect(x: 0, y: 0, width: 1200, height: 800))]
+        src.frontmostPID = 100
+        let mode = FocusMode.video(window: 1, rect: nil)
+        // Another app's PiP: the player stays lit too.
+        src.pip = [WindowInfo(id: 9, pid: 300, frame: CGRect(x: 1300, y: 50, width: 480, height: 270))]
+        XCTAssertEqual(HoleResolver(selfPID: 1).resolve(mode: mode, source: src, previous: nil).modeHoles.count, 1)
+        // A system PiP (Safari, TV) counts as this video's.
+        src.pip = [WindowInfo(id: 8, pid: 77, frame: CGRect(x: 1300, y: 50, width: 409, height: 279))]
+        XCTAssertEqual(HoleResolver(selfPID: 1, systemPiPPIDs: [77]).resolve(mode: mode, source: src, previous: nil).modeHoles.count, 0)
+        // A PiP Deep Focus keeps dark doesn't count: the page stays lit.
+        src.pip = [WindowInfo(id: 9, pid: 100, frame: CGRect(x: 1300, y: 50, width: 480, height: 270))]
+        XCTAssertEqual(HoleResolver(selfPID: 1) { _ in false }.resolve(mode: mode, source: src, previous: nil).modeHoles.count, 1)
+    }
+
     func testIsPlayingInPiP() {
         let chromePiP = WindowInfo(id: 9, pid: 100, frame: CGRect(x: 0, y: 0, width: 480, height: 270))
         let systemPiP = WindowInfo(id: 8, pid: 77, frame: CGRect(x: 0, y: 0, width: 409, height: 279))

@@ -163,9 +163,14 @@ public struct HoleResolver {
     public var padding: CGFloat
     /// Which picture-in-picture windows may stay lit (Deep Focus allows only its apps' ones).
     public var allowsPictureInPicture: (WindowInfo) -> Bool
+    /// Processes of the system picture-in-picture agent (Safari, TV, QuickTime): their PiP
+    /// windows can't be traced to an app, so they count as whichever video is focused.
+    public var systemPiPPIDs: Set<Int32>
 
-    public init(selfPID: Int32, padding: CGFloat = 0, allowsPictureInPicture: @escaping (WindowInfo) -> Bool = { _ in true }) {
-        self.selfPID = selfPID; self.padding = padding; self.allowsPictureInPicture = allowsPictureInPicture
+    public init(selfPID: Int32, padding: CGFloat = 0, systemPiPPIDs: Set<Int32> = [],
+                allowsPictureInPicture: @escaping (WindowInfo) -> Bool = { _ in true }) {
+        self.selfPID = selfPID; self.padding = padding; self.systemPiPPIDs = systemPiPPIDs
+        self.allowsPictureInPicture = allowsPictureInPicture
     }
 
     /// Picture-in-picture videos stay lit in every mode: they're what you chose to watch while
@@ -183,6 +188,12 @@ public struct HoleResolver {
             r.extraCount += 1
         }
         return r
+    }
+
+    /// Whether `pid`'s video plays in a picture-in-picture window that may stay lit.
+    func videoIsInPiP(pid: Int32, source: WindowSource) -> Bool {
+        PictureInPicture.isPlayingInPiP(videoPID: pid, pipWindows: source.pictureInPictureWindows().filter(allowsPictureInPicture),
+                                        agentPIDs: systemPiPPIDs)
     }
 
     private func resolveMode(_ mode: FocusMode, source: WindowSource, previous: CGRect?) -> Resolution {
@@ -224,6 +235,11 @@ public struct HoleResolver {
         case .crop(let anchor?, let rel):
             return track(anchor) { Geometry.absolute(rel, in: $0.frame) }
         case .video(let id, let rel):
+            // The video moved into picture-in-picture: the page only shows a placeholder, so
+            // only the PiP window (lit as an extra) stays lit. Closing PiP brings the player back.
+            if let w = windows.first(where: { $0.id == id }), videoIsInPiP(pid: w.pid, source: source) {
+                return Resolution(hole: nil, mode: mode)
+            }
             return track(id) { w in
                 rel.map { Geometry.absolute($0, in: w.frame) } ?? padded(WindowSelector.attachedFrame(of: w, in: windows))
             }
