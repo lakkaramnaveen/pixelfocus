@@ -89,8 +89,8 @@ final class FocusController {
             tokens.append(c.addObserver(forName: n, object: nil, queue: .main) { _ in f() })
         }
         on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in
+            self?.invalidate()        // light the new app first: watching it talks to the app
             self?.watchFrontApp()
-            self?.invalidate()
         }
         on(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.invalidate() }
         on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplaysAsleep(true) }
@@ -306,7 +306,8 @@ final class FocusController {
         timer?.invalidate(); timer = nil
         guard isActive,
               let interval = policy.interval(now: now, lastInteraction: lastInteraction,
-                                             lastChange: lastChange, mode: mode) else { return }
+                                             lastChange: lastChange, mode: mode,
+                                             windowEvents: windowEvents.pid != nil) else { return }
         let t = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             self?.refresh()
             self?.scheduleNext()

@@ -1,7 +1,7 @@
 import AppKit
 
 /// Tells the controller the moment the front app's windows change: another window of the app
-/// takes focus (⌘`, a click), or one appears, moves, resizes, minimizes or comes back.
+/// takes focus (⌘`, a click), or one appears, closes, moves, resizes, minimizes or comes back.
 ///
 /// Without it these changes only show at the next poll (up to 0.25–1.5 s; ⌘` between two
 /// windows measured 160–420 ms), because nothing else announces them: no app switch, and with
@@ -38,10 +38,12 @@ final class WindowEventWatcher {
         stop()
         guard let pid, pid != getpid(), AXIsProcessTrusted() else { return }
         var obs: AXObserver?
-        let callback: AXObserverCallback = { _, _, name, refcon in
+        let callback: AXObserverCallback = { _, element, name, refcon in
             guard let refcon else { return }
+            let watcher = Unmanaged<WindowEventWatcher>.fromOpaque(refcon).takeUnretainedValue()
+            if name as String == kAXWindowCreatedNotification { watcher.watchClosing(element) }
             let moved = [kAXWindowMovedNotification, kAXWindowResizedNotification].contains(name as String)
-            Unmanaged<WindowEventWatcher>.fromOpaque(refcon).takeUnretainedValue().fire(moved: moved)
+            watcher.fire(moved: moved)
         }
         guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return }
         let app = AXUIElementCreateApplication(pid)
@@ -56,6 +58,24 @@ final class WindowEventWatcher {
         observer = obs
         appElement = app
         self.pid = pid
+        // Asking for the windows waits on the app (Chrome with many windows: several ms), so
+        // after the current refresh rather than inside it.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.pid == pid else { return }
+            var windows: CFTypeRef?
+            if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows) == .success {
+                (windows as? [AXUIElement])?.forEach(self.watchClosing)
+            }
+        }
+    }
+
+    /// Closing a window is only reported per window (and closing the app's last one changes no
+    /// focus), so each window is registered: when it opens, or when watching starts. A closed
+    /// window's registration goes with it.
+    private func watchClosing(_ window: AXUIElement) {
+        guard let observer else { return }
+        AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString,
+                                  Unmanaged.passUnretained(self).toOpaque())
     }
 
     func stop() {
