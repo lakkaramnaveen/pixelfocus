@@ -1,7 +1,7 @@
 // Live check of what's black around a browser window as it changes size and goes full screen.
-// Opens its own Google Chrome window, drives it through Accessibility, reads
-// PixelFocus's panes from the window server, then closes it and puts back the focus state, the
-// front app and the pointer. Your own Chrome windows are never moved.
+// Borrows your front Google Chrome window, drives it through Accessibility, reads
+// PixelFocus's panes from the window server, then puts back its size and position, the focus
+// state, the front app and the pointer. No window or tab is opened or closed.
 //
 //   make windows        (or: swift scripts/window-states.swift [path/to/PixelFocus.app])
 //
@@ -89,13 +89,15 @@ let previousFront = NSWorkspace.shared.frontmostApplication
 let pointer = CGEvent(source: nil)?.location ?? CGPoint(x: screen.frame.midX, y: screen.frame.midY)
 
 // The test's own window, found by AppleScript id and, in the window server, by its frame.
-/// Your own Chrome windows (AppleScript id → bounds): never touched, checked at the end.
+/// Your Chrome windows (AppleScript id → bounds): all where they were at the end.
 func chromeBounds() -> String { osa("tell application \"Google Chrome\" to get {id, bounds} of every window") }
 let yourWindows = chromeBounds()
 let small = CGRect(x: 300, y: 250, width: 800, height: 600)
-let testID = osa("tell application \"Google Chrome\" to return id of (make new window)")
-guard Int(testID) != nil else { print("Couldn't open a Chrome window: \(testID)"); exit(2) }
+// Borrows your front Chrome window (no window is opened or closed) and puts it back after.
+let testID = osa("tell application \"Google Chrome\" to return id of window 1")
+guard Int(testID) != nil else { print("  - skipped (needs a Chrome window): \(testID)"); exit(0) }
 let chromeWin = "window id \(testID) of application \"Google Chrome\""
+let testBounds = osa("tell application \"Google Chrome\" to get bounds of \(chromeWin)")
 func makeSmall() {
     osa("tell application \"Google Chrome\" to set bounds of \(chromeWin) to {\(Int(small.minX)), \(Int(small.minY)), \(Int(small.maxX)), \(Int(small.maxY))}")
     osa("tell application \"Google Chrome\" to set index of \(chromeWin) to 1")
@@ -104,7 +106,7 @@ func makeSmall() {
 }
 makeSmall()
 guard let cgID = windows().first(where: { $0.owner == "Google Chrome" && $0.layer == 0 && $0.frame == small })?.id else {
-    print("Couldn't find the test window on screen"); osa("tell application \"Google Chrome\" to close \(chromeWin)"); exit(2)
+    print("Couldn't find the test window on screen"); osa("tell application \"Google Chrome\" to set bounds of \(chromeWin) to {\(testBounds)}"); exit(2)
 }
 func testFrame() -> CGRect { windows().first { $0.id == cgID }?.frame ?? .null }
 
@@ -121,7 +123,7 @@ let axApp = AXUIElementCreateApplication(chrome.processIdentifier)
 var axList: CFTypeRef?
 AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &axList)
 guard let axWin = (axList as? [AXUIElement])?.first(where: { axFrame($0) == small }) else {
-    print("Couldn't reach the test window through Accessibility"); osa("tell application \"Google Chrome\" to close \(chromeWin)"); exit(2)
+    print("Couldn't reach the test window through Accessibility"); osa("tell application \"Google Chrome\" to set bounds of \(chromeWin) to {\(testBounds)}"); exit(2)
 }
 func raiseTestWindow() {
     AXUIElementSetAttributeValue(axWin, kAXMainAttribute as CFString, kCFBooleanTrue)
@@ -137,7 +139,7 @@ func setFullScreen(_ on: Bool) { AXUIElementSetAttributeValue(axWin, "AXFullScre
 
 func cleanUp() {
     if isFullScreen() { setFullScreen(false); wait(4) }
-    osa("tell application \"Google Chrome\" to close \(chromeWin)")
+    osa("tell application \"Google Chrome\" to set bounds of \(chromeWin) to {\(testBounds)}")
     _ = pf(initial.hasPrefix("on") ? "on" : "off")
     previousFront?.activate()
     movePointer(to: pointer)
@@ -194,6 +196,6 @@ movePointer(to: CGPoint(x: screen.frame.midX, y: screen.frame.midY))
 
 cleanUp()
 wait(1)
-check("your own Chrome windows untouched", chromeBounds() == yourWindows, "before \(yourWindows), after \(chromeBounds())")
+check("your Chrome windows back where they were", chromeBounds() == yourWindows, "before \(yourWindows), after \(chromeBounds())")
 print("Passed \(passed), failed \(failed)")
 exit(failed == 0 ? 0 : 1)

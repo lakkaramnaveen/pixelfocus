@@ -301,15 +301,29 @@ final class FocusController {
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in
             guard let self, self.isActive else { return }
-            self.lastInteraction = self.now
-            if e.type == .leftMouseDragged { self.lastDrag = self.now }
-            if e.type != .leftMouseDragged { self.refresh() }   // click = maybe a focus change; up = drop
+            let now = self.now
+            self.lastInteraction = now
+            if e.type == .leftMouseDragged {
+                self.lastDrag = now
+                // Follow a dragged or resized window at the pointer's pace (trackpads send drag
+                // events at ~120 Hz), not a 30 Hz timer: the lit area stays on the window.
+                if now - self.lastDragRefresh >= Self.dragRefreshInterval {
+                    self.lastDragRefresh = now
+                    self.refresh()
+                }
+            } else {
+                self.refresh()   // click = maybe a focus change; up = drop
+            }
             // Only pull the next tick *earlier*. Rescheduling on every drag event (~120 Hz) would
             // keep pushing the timer out so it never fires.
             if let t = self.timer, t.fireDate.timeIntervalSinceNow <= self.policy.interactive { return }
             self.scheduleNext()
         }
     }
+
+    private var lastDragRefresh: TimeInterval = 0
+    /// At most 120 refreshes a second while dragging (one window-server query each, ~0.3 ms).
+    private static let dragRefreshInterval: TimeInterval = 1.0 / 120
 
     private func removeMouseMonitor() {
         if let m = mouseMonitor { NSEvent.removeMonitor(m) }
