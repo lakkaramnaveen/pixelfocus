@@ -178,7 +178,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     /// "For Google Chrome ▸" — customize the app in front (opening our menu doesn't change it).
     private func addAppRuleItems(to menu: NSMenu, app: AppDelegate) {
-        guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
+        guard let front = FrontApp.current, front.processIdentifier != getpid(),
               let id = front.bundleIdentifier else { return }
         let name = front.localizedName ?? id
         let rule = AppRules.rule(for: id, in: Settings.shared.appRules)

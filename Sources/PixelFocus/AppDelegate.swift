@@ -366,7 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Per-app rules
 
     @objc private func frontAppChanged() {
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != ruleVideoDeclinedPID {
+        if FrontApp.current?.processIdentifier != ruleVideoDeclinedPID {
             ruleVideoDeclinedPID = nil
         }
         applyAppRule()
@@ -375,7 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Applies the front app's rule (darkness, "don't black out", "video player only").
     /// Idempotent: safe to call on every state change.
     private func applyAppRule() {
-        guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() else { return }
+        guard let front = FrontApp.current, front.processIdentifier != getpid() else { return }
         let rule = AppRules.rule(for: front.bundleIdentifier, in: settings.appRules)
         focus.opacityOverride = rule?.darkness
         focus.blackoutPaused = rule?.behavior == .noBlackout && !deepFocus.isActive   // Deep Focus always blacks out
@@ -635,7 +635,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func followFocus() {
         automation.userSetEnabled(true, onBattery: power.onBattery)
-        ruleVideoDeclinedPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        ruleVideoDeclinedPID = FrontApp.current?.processIdentifier
         ruleVideoActive = false
         focus.setMode(.follow)
     }
@@ -655,7 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func startCrop() {
         guard !cropper.isActive else { return }
-        let previousApp = NSWorkspace.shared.frontmostApplication
+        let previousApp = FrontApp.current
         let wasEnabled = focus.isEnabled
         focus.suspend()
         cropper.begin { [weak self] result in
@@ -735,7 +735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showDeepFocus() {
         guard !deepFocus.isActive else { showDeepFocusRemaining(); return }
         // Remember what the user was in before our window takes focus; it's the natural default.
-        let front = NSWorkspace.shared.frontmostApplication
+        let front = FrontApp.current
         let preferred = front?.processIdentifier == getpid() ? nil : front?.bundleIdentifier
         deepFocusWindow?.close()
         let view = DeepFocusView(
@@ -759,7 +759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard DeepFocusSession.validMinutes(minutes) != nil else {
             hint("Choose between 1 and 720 minutes"); return
         }
-        guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
+        guard let front = FrontApp.current, front.processIdentifier != getpid(),
               let id = front.bundleIdentifier else {
             hint("Bring the app you want to use to the front first")
             return
@@ -873,7 +873,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Rule-driven video mode follows window switches inside the app (e.g. another Chrome window).
         if ruleVideoActive, let main = focus.mainWindow(ofPID: win.pid), main.id != id,
-           NSWorkspace.shared.frontmostApplication?.processIdentifier == win.pid {
+           FrontApp.current?.processIdentifier == win.pid {
             focusVideo(pid: win.pid, automatic: true)
             return
         }
