@@ -10,12 +10,26 @@ import AppKit
 enum FrontApp {
     private static var activated: NSRunningApplication?
     private static var token: NSObjectProtocol?
+    /// Counts app switches, so answers cached about the app in front can tell they're stale.
+    private(set) static var switches = 0
+    /// Where the click that brought the app in front landed (AppKit global coordinates); nil when
+    /// the switch came from the keyboard (⌘Tab), the Dock's own handling, or an app itself.
+    private(set) static var clickPoint: CGPoint?
+
+    private static func recentClick() -> CGPoint? {
+        let since = [CGEventType.leftMouseDown, .rightMouseDown].map {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
+        }.min() ?? .infinity
+        return since < 0.5 ? NSEvent.mouseLocation : nil
+    }
 
     static func start() {
         guard token == nil else { return }
         token = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
             if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { activated = app }
+            switches &+= 1
+            clickPoint = Self.recentClick()
         }
     }
 

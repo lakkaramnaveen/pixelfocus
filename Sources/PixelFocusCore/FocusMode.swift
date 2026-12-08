@@ -196,6 +196,18 @@ public struct HoleResolver {
                                         agentPIDs: systemPiPPIDs)
     }
 
+    /// You clicked the front app's picture-in-picture window (to pause, skip or move it), which
+    /// brought the app to the front with the PiP focused. You're still working where you were:
+    /// that window stays lit, not the page behind the PiP, which only shows a placeholder. Only
+    /// for a switch made by clicking the PiP: switching with ⌘Tab lights the app's window even
+    /// if the app hands focus back to its PiP. Clicking one of the app's windows ends it.
+    func isControllingPiP(pid: Int32, source: WindowSource) -> Bool {
+        guard let click = source.activationClick else { return false }
+        let pips = source.pictureInPictureWindows().filter { $0.pid == pid && $0.frame.contains(click) }
+        guard !pips.isEmpty, let focused = source.focusedWindowFrame(of: pid) else { return false }
+        return pips.contains { Geometry.isSameFrame($0.frame, focused) }
+    }
+
     private func resolveMode(_ mode: FocusMode, source: WindowSource, previous: CGRect?) -> Resolution {
         if case .crop(nil, let rect) = mode { return Resolution(hole: rect, mode: mode) }
 
@@ -205,7 +217,7 @@ public struct HoleResolver {
 
         func focusedHole() -> CGRect? {
             guard let pid = source.frontmostPID else { return nil }
-            if pid == selfPID { return previous }
+            if pid == selfPID || isControllingPiP(pid: pid, source: source) { return previous }
             return WindowSelector.mainWindow(of: pid, in: windows).map { padded($0.frame) }
         }
 

@@ -16,6 +16,10 @@ final class FakeSource: WindowSource {
     func floatingWindows() -> [WindowInfo] { floating }
     var dialogs: [WindowInfo] = []
     func systemDialogWindows() -> [WindowInfo] { dialogs }
+    var focused: [Int32: CGRect] = [:]
+    private(set) var focusCalls = 0
+    func focusedWindowFrame(of pid: Int32) -> CGRect? { focusCalls += 1; return focused[pid] }
+    var activationClick: CGPoint?
 }
 
 final class ResolverTests: XCTestCase {

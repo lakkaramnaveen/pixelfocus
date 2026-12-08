@@ -7,6 +7,7 @@ import PixelFocusCore
 /// permission (window *titles* need Screen Recording; they're only a bonus hint for PiP).
 struct SystemWindowSource: WindowSource {
     var frontmostPID: Int32? { FrontApp.current?.processIdentifier }
+    var activationClick: CGPoint? { FrontApp.clickPoint }
 
     /// One window-server query per refresh: the normal, picture-in-picture, pop-up and dialog
     /// lists all come from the same snapshot (sorted in one pass by `WindowSnapshot.classify`),
@@ -52,6 +53,35 @@ struct SystemWindowSource: WindowSource {
     func pictureInPictureWindows() -> [WindowInfo] { Self.snapshot().pictureInPicture }
     func floatingWindows() -> [WindowInfo] { Self.snapshot().floating }
     func systemDialogWindows() -> [WindowInfo] { Self.snapshot().systemDialogs }
+
+    /// Asked only after a click on the front app's picture-in-picture window, at up to 30 Hz, so the
+    /// answer is kept for a quarter second (or until the next app switch). Needs Accessibility
+    /// access; without it this is nil and the app's main window is lit as before.
+    private static var focusCache: (pid: Int32, switches: Int, time: TimeInterval, frame: CGRect?)?
+
+    func focusedWindowFrame(of pid: Int32) -> CGRect? {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let c = Self.focusCache, c.pid == pid, c.switches == FrontApp.switches, now - c.time < 0.25 { return c.frame }
+        let frame = Self.axFocusedWindowFrame(pid)
+        Self.focusCache = (pid, FrontApp.switches, now, frame)
+        return frame
+    }
+
+    private static func axFocusedWindowFrame(_ pid: Int32) -> CGRect? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.1)   // a hung app must not stall the refresh
+        var window: CFTypeRef?, pos: CFTypeRef?, size: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        let w = window as! AXUIElement
+        var p = CGPoint.zero, s = CGSize.zero
+        guard AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &pos) == .success,
+              AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &size) == .success,
+              let pos, let size, CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+              AXValueGetValue(pos as! AXValue, .cgPoint, &p), AXValueGetValue(size as! AXValue, .cgSize, &s) else { return nil }
+        // Accessibility uses the window server's top-left coordinates.
+        return Geometry.cgToAppKit(CGRect(origin: p, size: s), primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
+    }
 
     func windowExists(_ id: UInt32) -> Bool {
         let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(id)) as? [[String: Any]]
