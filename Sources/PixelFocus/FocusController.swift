@@ -40,6 +40,8 @@ final class FocusController {
     private let mask = MaskController()
     private let policy = PollingPolicy()
     private let dock = DockRevealer()
+    /// The front app's window events (focus, move, resize…), for an instant refresh.
+    private let windowEvents = WindowEventWatcher()
     /// The Dock's area while the pointer is on it (lit on top of the mode's own areas).
     private var dockArea: CGRect?
     /// Last mouse drag (moving or resizing a window): the hole must stick to it, not slide.
@@ -73,12 +75,23 @@ final class FocusController {
             self?.dockChanged = true
             self?.invalidate()
         }
+        windowEvents.onChange = { [weak self] moved in
+            guard let self, self.isActive else { return }
+            self.lastChange = self.now   // keeps polling brisk for a while, like any change
+            // A window moving or resizing (zoom, a window-manager shortcut): the black sticks to
+            // it like during a drag, instead of sliding after it.
+            if moved { self.lastDrag = self.now }
+            self.refresh()
+        }
         let ws = NSWorkspace.shared.notificationCenter
         let nc = NotificationCenter.default
         func on(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping () -> Void) {
             tokens.append(c.addObserver(forName: n, object: nil, queue: .main) { _ in f() })
         }
-        on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.invalidate() }
+        on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in
+            self?.watchFrontApp()
+            self?.invalidate()
+        }
         on(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.invalidate() }
         on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplaysAsleep(true) }
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
@@ -105,10 +118,12 @@ final class FocusController {
         tracker.focusChanged(on: on)
         if on {
             installMouseMonitor()
+            watchFrontApp()
             invalidate()
         } else {
             timer?.invalidate(); timer = nil
             removeMouseMonitor()
+            windowEvents.stop()
             dock.remove()
             if animates { mask.fadeOut() } else { mask.hide() }
             mode = .follow
@@ -117,6 +132,12 @@ final class FocusController {
             appliedRects = []
         }
         onStateChange?()
+    }
+
+    /// Follows the app in front (FrontApp has already taken it from the switch notification).
+    private func watchFrontApp() {
+        guard isEnabled else { return }
+        windowEvents.watch(FrontApp.current?.processIdentifier)
     }
 
     /// Whether changes may be animated: the setting is on and Reduce Motion is off.

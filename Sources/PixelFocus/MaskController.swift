@@ -125,6 +125,7 @@ final class MaskController {
                                        screens: NSScreen.screens.map(\.frame))
         let fadeIn = transition == .animated && wasHidden && !rects.isEmpty
         if slide {
+            slidingUntil = ProcessInfo.processInfo.systemUptime + Self.slideDuration
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = Self.slideDuration
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -141,7 +142,11 @@ final class MaskController {
             }
             return
         }
-        applyCorners(corners, opacity: fadeIn ? 0 : opacity)
+        // A slide still running would carry on to its old targets over the frames set below
+        // (measured: during a zoom the menu bar's pane slid off the screen), so replace it.
+        let stopSlide = ProcessInfo.processInfo.systemUptime < slidingUntil
+        slidingUntil = 0
+        applyCorners(corners, opacity: fadeIn ? 0 : opacity, stopSlide: stopSlide)
         while pool.count < rects.count {
             let p = MaskPane()
             p.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
@@ -151,7 +156,7 @@ final class MaskController {
         for (p, r) in zip(pool, rects) {
             p.ignoresMouseEvents = !blockClicks
             Self.setAlpha(p, fadeIn ? 0 : opacity)   // transparent before it's shown, when fading in
-            if p.frame != r { p.setFrame(r, display: false) }
+            Self.setFrame(p, r, stopSlide: stopSlide)
         }
         for p in pool.prefix(rects.count) where !p.isVisible { p.orderFrontRegardless() }
         for p in pool.dropFirst(rects.count) where p.isVisible { p.orderOut(nil) }
@@ -178,15 +183,32 @@ final class MaskController {
         for p in underDockPool.dropFirst(rects.count) where p.isVisible { p.orderOut(nil) }
     }
 
-    private func applyCorners(_ corners: [CornerPatch], opacity: CGFloat) {
+    private func applyCorners(_ corners: [CornerPatch], opacity: CGFloat, stopSlide: Bool) {
         while cornerPool.count < corners.count { cornerPool.append(CornerPane()) }
         for (p, c) in zip(cornerPool, corners) {
             Self.setAlpha(p, opacity)
             if p.corner != c.corner { p.corner = c.corner }
-            if p.frame != c.rect { p.setFrame(c.rect, display: true) }
+            Self.setFrame(p, c.rect, stopSlide: stopSlide, display: true)
         }
         for p in cornerPool.prefix(corners.count) where !p.isVisible { p.orderFrontRegardless() }
         for p in cornerPool.dropFirst(corners.count) where p.isVisible { p.orderOut(nil) }
+    }
+
+    /// When the last slide ends (0: none running).
+    private var slidingUntil: TimeInterval = 0
+
+    /// Puts a pane in place at once. With a slide running, through a zero-length animation that
+    /// replaces it (a plain `setFrame` would be overridden by the slide's next step, and a pane
+    /// that's momentarily at its target would be skipped and then carried past it).
+    private static func setFrame(_ w: NSWindow, _ r: CGRect, stopSlide: Bool, display: Bool = false) {
+        if stopSlide {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0
+                w.animator().setFrame(r, display: display)
+            }
+        } else if w.frame != r {
+            w.setFrame(r, display: display)
+        }
     }
 
     /// Sets a pane's darkness at once, replacing any fade still running on it (a plain
