@@ -159,6 +159,7 @@ if Bundle.main.bundleIdentifier == bundleID, launchCommand == nil,
 }
 
 let app = NSApplication.shared
+FrontApp.start()   // before any other observer of app activations
 let delegate = AppDelegate(launchCommand: launchCommand)
 app.delegate = delegate
 app.setActivationPolicy(.accessory)

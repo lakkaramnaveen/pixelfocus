@@ -38,7 +38,7 @@ final class MediaMonitor {
         let apps = MediaAssertions.displaySleepPIDs(byPID)
             .compactMap(Self.guiApp(for:))
             .filter { $0.processIdentifier != getpid() }
-        let front = NSWorkspace.shared.frontmostApplication
+        let front = FrontApp.current
         return apps.first { $0 == front } ?? apps.min { $0.processIdentifier < $1.processIdentifier }
     }
 
