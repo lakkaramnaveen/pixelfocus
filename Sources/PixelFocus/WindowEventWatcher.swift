@@ -32,11 +32,41 @@ final class WindowEventWatcher {
         kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
     ]
 
+    /// The app we were asked to watch, even if it couldn't be watched yet (still launching, or
+    /// not responding): retried a couple of times while it's still the one asked for.
+    private var wanted: pid_t?
+    private var retry: Timer?
+    static let retryDelays: [TimeInterval] = [0.5, 1.5]
+
     /// Watches `pid`'s windows (nil, our own app or no Accessibility access: watches nothing).
     func watch(_ pid: pid_t?) {
-        guard pid != self.pid else { return }
+        // Already watching it, or still retrying it. (Asked again after the retries ran out, e.g.
+        // switching back to an app that was busy: one more round.)
+        if pid == wanted, self.pid != nil || retry != nil { return }
         stop()
-        guard let pid, pid != getpid(), AXIsProcessTrusted() else { return }
+        wanted = pid
+        attempts = 0
+        attach()
+    }
+
+    private var attempts = 0
+
+    private func attach() {
+        retry?.invalidate(); retry = nil
+        guard let pid = wanted, pid != getpid(), AXIsProcessTrusted() else { return }
+        attempts += 1
+        if !register(pid), attempts <= Self.retryDelays.count {
+            let t = Timer(timeInterval: Self.retryDelays[attempts - 1], repeats: false) { [weak self] _ in
+                guard let self, self.wanted == pid, self.pid == nil else { return }
+                self.attach()
+            }
+            RunLoop.main.add(t, forMode: .common)
+            retry = t
+        }
+    }
+
+    /// Sets up the observer; false if the app isn't ready or isn't answering.
+    private func register(_ pid: pid_t) -> Bool {
         var obs: AXObserver?
         let callback: AXObserverCallback = { _, element, name, refcon in
             guard let refcon else { return }
@@ -45,15 +75,19 @@ final class WindowEventWatcher {
             let moved = [kAXWindowMovedNotification, kAXWindowResizedNotification].contains(name as String)
             watcher.fire(moved: moved)
         }
-        guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return }
+        guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return false }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.1)   // a hung app must not stall us
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         var added = 0
-        for n in Self.notifications where AXObserverAddNotification(obs, app, n as CFString, refcon) == .success {
-            added += 1
+        for n in Self.notifications {
+            let r = AXObserverAddNotification(obs, app, n as CFString, refcon)
+            if r == .success { added += 1 }
+            // Not answering: every further call would wait out the timeout too (measured: 7 ×
+            // 0.1 s blocking us on each switch to a paused app). Give up; a retry may find it back.
+            if r == .cannotComplete { return false }
         }
-        guard added > 0 else { return }   // not an accessible app (or not ready yet): polling it is
+        guard added > 0 else { return false }   // not accessible (or not ready yet): polling it is
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
         observer = obs
         appElement = app
@@ -67,6 +101,7 @@ final class WindowEventWatcher {
                 (windows as? [AXUIElement])?.forEach(self.watchClosing)
             }
         }
+        return true
     }
 
     /// Closing a window is only reported per window (and closing the app's last one changes no
@@ -79,6 +114,8 @@ final class WindowEventWatcher {
     }
 
     func stop() {
+        retry?.invalidate(); retry = nil
+        wanted = nil
         trailing?.invalidate(); trailing = nil
         settleTimers.forEach { $0.invalidate() }
         settleTimers = []

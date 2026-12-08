@@ -4,7 +4,8 @@
 - **Half the idle polling with Accessibility access.** Once the front app reports its own window changes (1.15.0), polls only need to catch other apps' pop-ups, picture-in-picture windows and system dialogs, so in follow mode the idle and deep-idle checks run half as often (every 1.5 s and 3 s). Fast rates while you work are unchanged; without Accessibility access, nothing changes.
 - **Closing a window is seen at once.** Closing the front app's last window (⌘W) changes no focus, so with the slower polls its spot could stay lit for up to 3 s. Each of the front app's windows now reports its closing.
 - **Window events never delay a switch.** The new app is lit first; registering for its window events (which waits on the app) comes after.
-- Tests: 218 unit tests.
+- **A frozen app can't freeze PixelFocus.** Registering for a not-responding app's window events waited out a 0.1 s timeout for each of 7 events: switching to a frozen (or paused) app blocked PixelFocus for 0.73 s. It now gives up at the first timeout and tries again after 0.5 s and 1.5 s, which also catches apps still launching when they come to the front.
+- Tests: 218 unit tests; address and thread sanitizers clean; soak 50/50 seeds.
 
 ## 1.15.0
 - **Smarter focus time.** Walking away doesn't count: after 5 minutes without keyboard or mouse input, the time since your last input is dropped (a playing video still counts: watching is focus). Counting resumes when you're back.
