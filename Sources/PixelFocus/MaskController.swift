@@ -7,13 +7,13 @@ import PixelFocusCore
 final class MaskPane: NSPanel {
     var onDoubleClick: (() -> Void)?
 
-    init() {
+    init(level: NSWindow.Level = Levels.mask) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .black
         hasShadow = false
-        level = Levels.mask
+        self.level = level
         // On every Space, including full-screen ones; ignored by Cmd-` cycling and Exposé.
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         isReleasedWhenClosed = false
@@ -91,6 +91,9 @@ private final class CornerView: NSView {
 final class MaskController {
     private var pool: [MaskPane] = []
     private var cornerPool: [CornerPane] = []
+    /// Black under the revealed Dock (see `DockReveal.underDock`). Click-through, so the Dock's
+    /// own auto-show and the pointer behave as if nothing were there.
+    private var underDockPool: [MaskPane] = []
     var onDoubleClick: (() -> Void)?
     /// Bumped by every apply/hide, so a fade-out that finishes after a newer apply leaves it alone.
     private var generation = 0
@@ -106,8 +109,12 @@ final class MaskController {
     private var visibleCount: Int { pool.filter(\.isVisible).count }
     private var visibleCornerCount: Int { cornerPool.filter(\.isVisible).count }
 
-    func apply(rects: [CGRect], corners: [CornerPatch] = [], opacity: CGFloat, blockClicks: Bool,
-               transition: Transition = .instant) {
+    func apply(rects: [CGRect], corners: [CornerPatch] = [], underDock: [CGRect] = [], opacity: CGFloat,
+               blockClicks: Bool, transition: Transition = .instant) {
+        // Black goes under the Dock before the mask opens there, and the mask closes before it
+        // goes: the desktop never flashes through.
+        if !underDock.isEmpty { applyUnderDock(underDock, opacity: opacity) }
+        defer { if underDock.isEmpty { applyUnderDock([], opacity: opacity) } }
         generation += 1
         let wasHidden = visibleCount == 0
         // Sliding works pane by pane, so only when the tiling keeps its shape (same pane count);
@@ -157,6 +164,20 @@ final class MaskController {
         }
     }
 
+    private func applyUnderDock(_ rects: [CGRect], opacity: CGFloat) {
+        while underDockPool.count < rects.count {
+            let p = MaskPane(level: Levels.underDock)
+            p.ignoresMouseEvents = true
+            underDockPool.append(p)
+        }
+        for (p, r) in zip(underDockPool, rects) {
+            Self.setAlpha(p, opacity)
+            if p.frame != r { p.setFrame(r, display: false) }
+            if !p.isVisible { p.orderFrontRegardless() }
+        }
+        for p in underDockPool.dropFirst(rects.count) where p.isVisible { p.orderOut(nil) }
+    }
+
     private func applyCorners(_ corners: [CornerPatch], opacity: CGFloat) {
         while cornerPool.count < corners.count { cornerPool.append(CornerPane()) }
         for (p, c) in zip(cornerPool, corners) {
@@ -182,11 +203,12 @@ final class MaskController {
         generation += 1
         pool.forEach { $0.orderOut(nil) }
         cornerPool.forEach { $0.orderOut(nil) }
+        underDockPool.forEach { $0.orderOut(nil) }
     }
 
     /// Fades the black out, then hides it (unless something was shown again meanwhile).
     func fadeOut() {
-        let shown = (pool as [NSWindow] + cornerPool).filter(\.isVisible)
+        let shown = (pool as [NSWindow] + cornerPool + underDockPool).filter(\.isVisible)
         guard !shown.isEmpty else { return }
         generation += 1
         let g = generation
@@ -206,5 +228,7 @@ final class MaskController {
         pool.removeAll()
         cornerPool.forEach { $0.close() }
         cornerPool.removeAll()
+        underDockPool.forEach { $0.close() }
+        underDockPool.removeAll()
     }
 }

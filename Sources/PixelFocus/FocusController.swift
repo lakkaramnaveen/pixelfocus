@@ -259,8 +259,9 @@ final class FocusController {
             let dragging = lastDrag.map { now - $0 < policy.interactionWindow } ?? false
             let transition: MaskController.Transition = animates && !dragging && !dockChanged ? .animated : .instant
             dockChanged = false
-            mask.apply(rects: rects, corners: corners, opacity: CGFloat(opacity), blockClicks: settings.blockClicks,
-                       transition: transition)
+            let underDock = dockArea.map { DockReveal.underDock(area: $0, holes: holes.map(\.rect)) } ?? []
+            mask.apply(rects: rects, corners: corners, underDock: underDock, opacity: CGFloat(opacity),
+                       blockClicks: settings.blockClicks, transition: transition)
             appliedRects = rects
         }
         if modeChanged { onStateChange?() }
