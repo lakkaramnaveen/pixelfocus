@@ -78,10 +78,10 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 
 ## Testing
 
-- `swift test`: 71 unit tests over the core (resolver rules, window heuristics, layout, polling, geometry, shortcuts, commands, automation, player detection).
+- `swift test`: 218 unit tests over the core (resolver rules, window heuristics, layout, polling, geometry, shortcuts, commands, automation, player detection).
 - `swift test --sanitize=address|thread`: the same suite under sanitizers (also in CI). `SANITIZE=thread ./build.sh` instruments the whole app.
 - `scripts/energy.sh`: CPU and idle wakeups per state.
-- `scripts/smoke-test.sh`: 17 end-to-end checks (incl. URL scheme and, when a video is playing, real video automation) against the real app through the CLI, inspecting the window server for mask panels. Runs in CI too.
+- `scripts/smoke-test.sh`: 27 end-to-end checks (incl. URL scheme and, when a video is playing, real video automation) against the real app through the CLI, inspecting the window server for mask panels. Runs in CI too.
 
 ## Known limitations
 

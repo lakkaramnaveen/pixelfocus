@@ -98,7 +98,7 @@ final class WindowEventWatcher {
             guard let self, self.pid == pid else { return }
             var windows: CFTypeRef?
             if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows) == .success {
-                (windows as? [AXUIElement])?.forEach(self.watchClosing)
+                for w in windows as? [AXUIElement] ?? [] where !self.watchClosing(w) { break }
             }
         }
         return true
@@ -107,10 +107,15 @@ final class WindowEventWatcher {
     /// Closing a window is only reported per window (and closing the app's last one changes no
     /// focus), so each window is registered: when it opens, or when watching starts. A closed
     /// window's registration goes with it.
-    private func watchClosing(_ window: AXUIElement) {
-        guard let observer else { return }
-        AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString,
-                                  Unmanaged.passUnretained(self).toOpaque())
+    /// False if the app stopped answering (no use trying its other windows).
+    @discardableResult
+    private func watchClosing(_ window: AXUIElement) -> Bool {
+        guard let observer else { return false }
+        // The timeout is per element: a window would otherwise wait the system default (6 s)
+        // on an app that hangs just after opening it.
+        AXUIElementSetMessagingTimeout(window, 0.1)
+        return AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString,
+                                         Unmanaged.passUnretained(self).toOpaque()) != .cannotComplete
     }
 
     func stop() {
