@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0
 - **Smarter focus time.** Walking away doesn't count: after 5 minutes without keyboard or mouse input, the time since your last input is dropped (a playing video still counts: watching is focus). Counting resumes when you're back.
 - **Session summary.** Turning focus off after 5 minutes or more shows how long you focused and your streak ("Focused 42 min · 3-day streak").
 - **Break reminder.** After 50 minutes of focus without a pause, one gentle hint suggests a short break. Stepping away for 5 minutes (or turning focus off that long) counts as a break. Settings → General.
