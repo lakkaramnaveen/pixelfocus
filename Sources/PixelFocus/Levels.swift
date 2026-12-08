@@ -8,7 +8,7 @@ import AppKit
 enum Levels {
     static let mask = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
     /// Black behind the revealed Dock: just under the Dock, above every app window.
-    static let underDock = NSWindow.Level(rawValue: NSWindow.Level.dock.rawValue - 1)
+    static let underDock = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
     /// Our own Settings/Welcome windows while focus mode is on: above the mask.
     static let appWindowWhileFocused = NSWindow.Level(rawValue: mask.rawValue + 1)
     static let hud = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)

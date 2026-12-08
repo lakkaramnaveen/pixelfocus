@@ -118,7 +118,7 @@ MacBook Pro **Liquid Retina XDR** displays are mini-LED: the backlight is split 
 
 ## How it works
 
-Black panels tile around the visible area, so that area is a real gap and clicks there behave normally. The panels sit above the menu bar and Dock but below pop-up menus, Spotlight and notifications. Window positions come from the window server, which needs no permission prompts. Only **Focus on Video** uses the Accessibility API, to find the player inside the page. Polling adapts to what you're doing: fast while you drag windows, about once a second when idle, and none at all for a fixed crop. With focus mode on and idle, it uses about 0.2% CPU.
+Black panels tile around the visible area, so that area is a real gap and clicks there behave normally. The panels sit above the menu bar and Dock but below pop-up menus, Spotlight and notifications. Window positions come from the window server, which needs no permission prompts. The Accessibility API is optional: with it, **Focus on Video** finds the player inside the page, and the front app's window events (another window focused with ⌘\`, a window opening, moving or resizing) light the right window at once instead of at the next poll. Polling adapts to what you're doing: fast while you drag windows, about once a second when idle, and none at all for a fixed crop. With focus mode on and idle, it uses about 0.2% CPU.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and its trade-offs.
 
