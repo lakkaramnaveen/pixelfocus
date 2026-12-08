@@ -81,6 +81,10 @@ final class FocusController {
             // A window moving or resizing (zoom, a window-manager shortcut): the black sticks to
             // it like during a drag, instead of sliding after it.
             if moved { self.lastDrag = self.now }
+            // The pointer is dragging it: the mouse monitor already follows at the pointer's pace,
+            // and these reports come later, from the app (measured: 71 extra refreshes on top of
+            // 203 in a 2 s drag). The refreshes after the burst settles still run.
+            if moved, self.now - self.lastDragRefresh < Self.dragFollowsMouse { return }
             self.refresh()
             self.pullNextTick()
         }
@@ -356,6 +360,8 @@ final class FocusController {
     private var lastDragRefresh: TimeInterval = 0
     /// At most 120 refreshes a second while dragging (one window-server query each, ~0.3 ms).
     private static let dragRefreshInterval: TimeInterval = 1.0 / 120
+    /// A move reported this soon after a mouse-drag refresh is that drag's.
+    private static let dragFollowsMouse: TimeInterval = 0.05
 
     private func removeMouseMonitor() {
         if let m = mouseMonitor { NSEvent.removeMonitor(m) }
