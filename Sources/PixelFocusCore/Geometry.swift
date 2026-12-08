@@ -23,6 +23,12 @@ public enum Geometry {
 
     /// Express `r` relative to window `w`: x from window's left edge, y from window's TOP edge.
     /// Anchoring to the top-left keeps a cropped video area in place when a window is resized.
+    /// The same window frame, read by two APIs (window server, Accessibility) that may round differently.
+    public static func isSameFrame(_ a: CGRect, _ b: CGRect, tolerance: CGFloat = 2) -> Bool {
+        abs(a.minX - b.minX) <= tolerance && abs(a.minY - b.minY) <= tolerance
+            && abs(a.width - b.width) <= tolerance && abs(a.height - b.height) <= tolerance
+    }
+
     public static func relative(_ r: CGRect, to w: CGRect) -> CGRect {
         CGRect(x: r.minX - w.minX, y: w.maxY - r.maxY, width: r.width, height: r.height)
     }

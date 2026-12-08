@@ -28,12 +28,18 @@ public protocol WindowSource {
     /// System dialogs from background helpers (Wi-Fi sign-in, password and permission prompts),
     /// at any level below the mask. They never become the front app, so following focus misses them.
     func systemDialogWindows() -> [WindowInfo]
+    /// Frame of `pid`'s focused window (keyboard focus within the app), when known.
+    func focusedWindowFrame(of pid: Int32) -> CGRect?
+    /// Where the click that brought the front app forward landed; nil if it came from the keyboard.
+    var activationClick: CGPoint? { get }
 }
 
 extension WindowSource {
     public func pictureInPictureWindows() -> [WindowInfo] { [] }
     public func floatingWindows() -> [WindowInfo] { [] }
     public func systemDialogWindows() -> [WindowInfo] { [] }
+    public func focusedWindowFrame(of pid: Int32) -> CGRect? { nil }
+    public var activationClick: CGPoint? { nil }
 }
 
 /// Background system helpers whose windows are dialogs that need you (and are always lit, even

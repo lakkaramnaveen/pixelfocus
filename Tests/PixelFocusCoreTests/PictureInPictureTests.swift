@@ -119,6 +119,51 @@ final class PictureInPictureTests: XCTestCase {
         XCTAssertEqual(HoleResolver(selfPID: 1) { _ in false }.resolve(mode: mode, source: src, previous: nil).modeHoles.count, 1)
     }
 
+    func testClickingThePiPKeepsYourWindowLit() {
+        // Terminal lit, then a click on Chrome's PiP (to pause): Chrome comes to the front with
+        // the PiP focused. Terminal stays lit (with the PiP), not the page behind the PiP.
+        let src = FakeSource()
+        let terminal = WindowInfo(id: 1, pid: 200, frame: CGRect(x: 0, y: 0, width: 650, height: 500))
+        let page = WindowInfo(id: 2, pid: 100, frame: CGRect(x: 700, y: 0, width: 800, height: 600))
+        let pip = WindowInfo(id: 9, pid: 100, frame: CGRect(x: 1000, y: 650, width: 480, height: 270))
+        src.windows = [terminal, page]; src.pip = [pip]
+        let r = HoleResolver(selfPID: 1)
+        src.frontmostPID = 200
+        let before = r.resolve(mode: .follow, source: src, previous: nil).hole
+        XCTAssertEqual(before, terminal.frame)
+        XCTAssertEqual(src.focusCalls, 0, "only asked while the front app has a PiP")
+
+        src.frontmostPID = 100
+        src.focused[100] = pip.frame.offsetBy(dx: 1, dy: -1)   // Accessibility may round differently
+        src.activationClick = CGPoint(x: pip.frame.midX, y: pip.frame.midY)
+        let held = r.resolve(mode: .follow, source: src, previous: before)
+        XCTAssertEqual(held.hole, terminal.frame)
+        XCTAssertEqual(held.holes.map(\.rect), [terminal.frame, pip.frame])
+
+        // Clicking the page then lights the page, as usual.
+        src.focused[100] = page.frame
+        XCTAssertEqual(r.resolve(mode: .follow, source: src, previous: held.hole).hole, page.frame)
+        // Unknown focus (no Accessibility access): the page, as before.
+        src.focused = [:]
+        XCTAssertEqual(r.resolve(mode: .follow, source: src, previous: held.hole).hole, page.frame)
+    }
+
+    func testSwitchingToTheAppWithPiPFocusedLightsItsWindow() {
+        // ⌘Tab (no click) or a click elsewhere brings Chrome forward and Chrome refocuses its PiP:
+        // you asked for Chrome, so its window is lit.
+        let src = FakeSource()
+        let terminal = WindowInfo(id: 1, pid: 200, frame: CGRect(x: 0, y: 0, width: 650, height: 500))
+        let page = WindowInfo(id: 2, pid: 100, frame: CGRect(x: 700, y: 0, width: 800, height: 600))
+        let pip = WindowInfo(id: 9, pid: 100, frame: CGRect(x: 1000, y: 650, width: 480, height: 270))
+        src.windows = [terminal, page]; src.pip = [pip]
+        src.frontmostPID = 100; src.focused[100] = pip.frame
+        let r = HoleResolver(selfPID: 1)
+        XCTAssertEqual(r.resolve(mode: .follow, source: src, previous: terminal.frame).hole, page.frame)
+        src.activationClick = CGPoint(x: 900, y: 300)   // clicked the page (or the Dock icon)
+        XCTAssertEqual(r.resolve(mode: .follow, source: src, previous: terminal.frame).hole, page.frame)
+        XCTAssertEqual(src.focusCalls, 0, "Accessibility is asked only after a click on the PiP")
+    }
+
     func testIsPlayingInPiP() {
         let chromePiP = WindowInfo(id: 9, pid: 100, frame: CGRect(x: 0, y: 0, width: 480, height: 270))
         let systemPiP = WindowInfo(id: 8, pid: 77, frame: CGRect(x: 0, y: 0, width: 409, height: 279))

@@ -98,7 +98,9 @@ final class MaskController {
     /// How a change is shown: instantly, or with the lit area sliding (window switch) and the
     /// black fading in (focus turned on).
     enum Transition { case instant, animated }
-    static let slideDuration: TimeInterval = 0.18
+    /// Short, and eased out: the lit area moves most in the first frames, so the window you
+    /// switched to is (nearly) uncovered at once and only the last few points glide.
+    static let slideDuration: TimeInterval = 0.12
     static let fadeDuration: TimeInterval = 0.22
 
     private var visibleCount: Int { pool.filter(\.isVisible).count }
@@ -118,7 +120,7 @@ final class MaskController {
         if slide {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = Self.slideDuration
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 for (p, r) in zip(pool, rects) {
                     p.ignoresMouseEvents = !blockClicks
                     p.alphaValue = opacity
