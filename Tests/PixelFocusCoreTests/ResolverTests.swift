@@ -232,4 +232,16 @@ final class LayoutAndPollingTests: XCTestCase {
                                   mode: .multi([.crop(anchor: nil, rect: .zero)])), p.fixedArea)
         XCTAssertNotNil(p.interval(now: 100, lastInteraction: nil, lastChange: nil, mode: .crop(anchor: 3, rect: .zero)))
     }
+
+    func testWatchedWindowEventsHalveIdlePolling() {
+        // The front app reports its window changes itself: idle polls only look for other apps'
+        // pop-ups and PiPs. Busy rates, and modes tracking other windows, are unchanged.
+        let p = PollingPolicy()
+        XCTAssertEqual(p.interval(now: 100, lastInteraction: 50, lastChange: 50, mode: .follow, windowEvents: true), p.idle * 2)
+        XCTAssertEqual(p.interval(now: 200, lastInteraction: nil, lastChange: 100, mode: .follow, windowEvents: true), p.deepIdle * 2)
+        XCTAssertEqual(p.interval(now: 100, lastInteraction: 90, lastChange: 99, mode: .follow, windowEvents: true), p.active)
+        XCTAssertEqual(p.interval(now: 100, lastInteraction: 99.9, lastChange: nil, mode: .follow, windowEvents: true), p.interactive)
+        XCTAssertEqual(p.interval(now: 100, lastInteraction: nil, lastChange: nil, mode: .pin(1), windowEvents: true), p.idle)
+        XCTAssertEqual(p.interval(now: 100, lastInteraction: 50, lastChange: 50, mode: .follow, windowEvents: false), p.idle)
+    }
 }

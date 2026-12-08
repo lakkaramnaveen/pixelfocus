@@ -12,7 +12,10 @@ import Foundation
 /// - `deepIdle` (~0.7 Hz) once nothing has changed for a minute (reading, watching),
 /// - `fixedArea` (every 3 s) for a fixed crop: its area never moves, so this only notices a
 ///   picture-in-picture video appearing or closing (nothing is redrawn unless one did).
-/// App activation and Space switches trigger immediate refreshes separately.
+/// App activation and Space switches trigger immediate refreshes separately. When the front
+/// app's window events are watched too (Accessibility), following focus misses nothing of
+/// that app between polls, so the idle rates are halved (`watchedSlowdown`): polls only need to
+/// catch other apps' pop-ups, picture-in-picture windows and system dialogs.
 public struct PollingPolicy: Equatable {
     public var interactive: TimeInterval = 1.0 / 30
     public var active: TimeInterval = 0.25
@@ -26,15 +29,19 @@ public struct PollingPolicy: Equatable {
     /// Drop to the deep-idle rate after this long without a change or a mouse press.
     public var deepIdleAfter: TimeInterval = 60
 
+    /// Idle and deep-idle intervals are this much longer in follow mode with window events.
+    public var watchedSlowdown: Double = 2
+
     public init() {}
 
     public func interval(now: TimeInterval, lastInteraction: TimeInterval?,
-                         lastChange: TimeInterval?, mode: FocusMode) -> TimeInterval? {
+                         lastChange: TimeInterval?, mode: FocusMode, windowEvents: Bool = false) -> TimeInterval? {
         guard mode.needsTracking else { return fixedArea }
         if let t = lastInteraction, now - t < interactionWindow { return interactive }
         if let t = lastChange, now - t < idleAfter { return active }
+        let slowdown = windowEvents && mode == .follow ? watchedSlowdown : 1
         if let c = lastChange, now - c >= deepIdleAfter,
-           now - (lastInteraction ?? -.infinity) >= deepIdleAfter { return deepIdle }
-        return idle
+           now - (lastInteraction ?? -.infinity) >= deepIdleAfter { return deepIdle * slowdown }
+        return idle * slowdown
     }
 }

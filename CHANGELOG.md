@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- **Half the idle polling with Accessibility access.** Once the front app reports its own window changes (1.15.0), polls only need to catch other apps' pop-ups, picture-in-picture windows and system dialogs, so in follow mode the idle and deep-idle checks run half as often (every 1.5 s and 3 s). Fast rates while you work are unchanged; without Accessibility access, nothing changes.
+- **Closing a window is seen at once.** Closing the front app's last window (⌘W) changes no focus, so with the slower polls its spot could stay lit for up to 3 s. Each of the front app's windows now reports its closing.
+- **Window events never delay a switch.** The new app is lit first; registering for its window events (which waits on the app) comes after.
+- Tests: 218 unit tests.
+
 ## 1.15.0
 - **Smarter focus time.** Walking away doesn't count: after 5 minutes without keyboard or mouse input, the time since your last input is dropped (a playing video still counts: watching is focus). Counting resumes when you're back.
 - **Session summary.** Turning focus off after 5 minutes or more shows how long you focused and your streak ("Focused 42 min · 3-day streak").
