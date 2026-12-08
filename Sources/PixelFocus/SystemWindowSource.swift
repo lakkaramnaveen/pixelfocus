@@ -74,6 +74,7 @@ struct SystemWindowSource: WindowSource {
         guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
               let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
         let w = window as! AXUIElement
+        AXUIElementSetMessagingTimeout(w, 0.1)   // per element: the app's limit doesn't carry over
         var p = CGPoint.zero, s = CGSize.zero
         guard AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &pos) == .success,
               AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &size) == .success,

@@ -111,8 +111,8 @@ final class WindowEventWatcher {
     @discardableResult
     private func watchClosing(_ window: AXUIElement) -> Bool {
         guard let observer else { return false }
-        // The timeout is per element: a window would otherwise wait the system default (6 s)
-        // on an app that hangs just after opening it.
+        // The timeout is per element: a window would otherwise wait the process-wide 0.5 s
+        // (VideoLocator) on an app that hangs just after opening it.
         AXUIElementSetMessagingTimeout(window, 0.1)
         return AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString,
                                          Unmanaged.passUnretained(self).toOpaque()) != .cannotComplete
