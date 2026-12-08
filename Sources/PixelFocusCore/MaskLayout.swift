@@ -7,17 +7,10 @@ public struct ScreenInfo: Equatable {
     public var menuBarHeight: CGFloat
     /// The laptop's own panel (the only one whose backlight runs on the battery).
     public var isBuiltIn: Bool
-    /// Height of the camera-housing band at the top of a notched display (0 without a notch).
-    /// Full-screen apps stay below it, and the menu bar appears in it when you point at the top.
-    public var notchHeight: CGFloat
 
-    public init(frame: CGRect, menuBarHeight: CGFloat, isBuiltIn: Bool = false, notchHeight: CGFloat = 0) {
+    public init(frame: CGRect, menuBarHeight: CGFloat, isBuiltIn: Bool = false) {
         self.frame = frame; self.menuBarHeight = max(0, menuBarHeight); self.isBuiltIn = isBuiltIn
-        self.notchHeight = notchHeight.isFinite ? max(0, min(notchHeight, 100)) : 0
     }
-
-    /// The strip at the top holding the menu bar (or, in a full-screen Space, the notch band).
-    public var topStripHeight: CGFloat { max(menuBarHeight, notchHeight) }
 
     /// The displays to black out. With "built-in display only", external monitors stay normal
     /// (they don't draw from the battery); with the lid closed that means none.
@@ -39,32 +32,12 @@ public enum MaskLayout {
         let snapped = holes.map(\.integral)
         return screens.flatMap { s -> [CGRect] in
             var area = s.frame
-            area.size.height -= litTop(of: s, holes: holes, keepMenuBar: keepMenuBar)
+            if keepMenuBar { area.size.height -= s.menuBarHeight }
             guard area.height >= 1 else { return [] }
             return snapped.reduce([area]) { pieces, hole in
                 pieces.flatMap { Geometry.maskRects(screen: $0, hole: hole) }
             }
         }
-    }
-
-    /// How much of the top of `s` stays lit. The menu bar with "keep menu bar visible"; and the
-    /// whole top strip (menu bar, or the notch band in full screen) above a lit window that fills
-    /// the screen's width right up to it: a zoomed or full-screen window. Blacking out the strip
-    /// there hides the clock and menu bar right above the window you're using, and in full screen
-    /// on a notched display the band is black anyway until the menu bar slides into it.
-    public static func litTop(of s: ScreenInfo, holes: [CGRect], keepMenuBar: Bool) -> CGFloat {
-        let kept = keepMenuBar ? s.menuBarHeight : 0
-        let strip = s.topStripHeight
-        guard strip > 0 else { return kept }
-        let stripBottom = s.frame.maxY - strip
-        // Tops of lit areas filling the width up to the strip (within 2 pt: a window can end a
-        // point short of the notch band). Everything above the highest one stays lit, no hairline.
-        let tops = holes.compactMap { h -> CGFloat? in
-            let i = h.intersection(s.frame)
-            return !i.isNull && i.width >= 0.9 * s.frame.width && h.maxY >= stripBottom - 2 ? h.maxY : nil
-        }
-        guard let top = tops.max() else { return kept }
-        return max(kept, s.frame.maxY - min(stripBottom, top.rounded(.down)))
     }
 
     /// Corner patches for every window hole, minus any that would black out part of another
@@ -74,8 +47,7 @@ public enum MaskLayout {
         holes.enumerated().flatMap { i, h -> [CornerPatch] in
             guard h.isWindow else { return [] }
             let others = holes.enumerated().filter { $0.offset != i }.map(\.element.rect)
-            return cornerPatches(screens: screens, hole: h.rect, radius: radius, keepMenuBar: keepMenuBar,
-                                 allHoles: holes.map(\.rect))
+            return cornerPatches(screens: screens, hole: h.rect, radius: radius, keepMenuBar: keepMenuBar)
                 .filter { p in !others.contains { $0.integral.intersects(p.rect) } }
         }
     }
@@ -85,8 +57,7 @@ public enum MaskLayout {
     /// outside a quarter circle by the app. A corner on a screen edge is left alone: full-screen
     /// windows have square corners, and the display's own corners are rounded anyway.
     public static func cornerPatches(screens: [ScreenInfo], hole: CGRect?, radius: CGFloat,
-                                     keepMenuBar: Bool, allHoles: [CGRect]? = nil) -> [CornerPatch] {
-        let lit = allHoles ?? hole.map { [$0] } ?? []
+                                     keepMenuBar: Bool) -> [CornerPatch] {
         guard let h = hole?.integral, radius >= 1, h.width >= 2 * radius, h.height >= 2 * radius else { return [] }
         let r = radius.rounded()
         let corners: [(Corner, CGPoint, CGRect)] = [
@@ -99,7 +70,7 @@ public enum MaskLayout {
             // The screen this corner belongs to (the patch lies inside the hole, so use its center).
             guard let s = screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) else { return nil }
             var area = s.frame
-            area.size.height -= litTop(of: s, holes: lit, keepMenuBar: keepMenuBar)
+            if keepMenuBar { area.size.height -= s.menuBarHeight }
             let onEdge = abs(point.x - area.minX) < 1 || abs(point.x - area.maxX) < 1
                       || abs(point.y - area.minY) < 1 || abs(point.y - area.maxY) < 1
             guard !onEdge, area.contains(CGPoint(x: rect.midX, y: rect.midY)) else { return nil }
