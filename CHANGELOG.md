@@ -6,6 +6,7 @@
 - **Window events never delay a switch.** The new app is lit first; registering for its window events (which waits on the app) comes after.
 - **A frozen app can't freeze PixelFocus.** Registering for a not-responding app's window events waited out a 0.1 s timeout for each of 7 events: switching to a frozen (or paused) app blocked PixelFocus for 0.73 s. It now gives up at the first timeout and tries again after 0.5 s and 1.5 s, which also catches apps still launching when they come to the front.
 - **A window opened just as its app hangs can't stall PixelFocus either.** The short timeout was set on the app but not on its windows, so registering a window for its closing waited the system default: 1.5 s measured on a paused app. Each window now gets the same 0.1 s limit, and the app's other windows are skipped once one doesn't answer.
+- **Pop-ups right after a window change show at once.** A window event (⌘\`, a new window, a close) refreshed the lit area but left the next check where it was, up to 1.5 s away at idle, so another app's pop-up or system dialog appearing just after it could stay dark that long (1.4 s measured). The faster 4×/s checks that follow any change now start right away: 0.18–0.23 s.
 - Tests: 218 unit tests; address and thread sanitizers clean; soak 50/50 seeds.
 
 ## 1.15.0

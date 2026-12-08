@@ -82,6 +82,7 @@ final class FocusController {
             // it like during a drag, instead of sliding after it.
             if moved { self.lastDrag = self.now }
             self.refresh()
+            self.pullNextTick()
         }
         let ws = NSWorkspace.shared.notificationCenter
         let nc = NotificationCenter.default
@@ -301,13 +302,16 @@ final class FocusController {
         }
     }
 
+    /// How long until the next poll at the current rate (nil: none needed).
+    private var nextInterval: TimeInterval? {
+        policy.interval(now: now, lastInteraction: lastInteraction, lastChange: lastChange, mode: mode,
+                        windowEvents: windowEvents.pid != nil)
+    }
+
     /// One-shot timers rescheduled after every tick, so the rate can change between ticks.
     private func scheduleNext() {
         timer?.invalidate(); timer = nil
-        guard isActive,
-              let interval = policy.interval(now: now, lastInteraction: lastInteraction,
-                                             lastChange: lastChange, mode: mode,
-                                             windowEvents: windowEvents.pid != nil) else { return }
+        guard isActive, let interval = nextInterval else { return }
         let t = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             self?.refresh()
             self?.scheduleNext()
@@ -337,11 +341,16 @@ final class FocusController {
             } else {
                 self.refresh()   // click = maybe a focus change; up = drop
             }
-            // Only pull the next tick *earlier*. Rescheduling on every drag event (~120 Hz) would
-            // keep pushing the timer out so it never fires.
-            if let t = self.timer, t.fireDate.timeIntervalSinceNow <= self.policy.interactive { return }
-            self.scheduleNext()
+            self.pullNextTick()
         }
+    }
+
+    /// After a change or interaction: reschedule so the faster rate starts now, not after a
+    /// pending idle tick (up to 3 s). Only ever *earlier*: rescheduling on every event of a burst
+    /// (~120 Hz while dragging) would keep pushing the timer out so it never fires.
+    private func pullNextTick() {
+        if let t = timer, let next = nextInterval, t.fireDate.timeIntervalSinceNow <= next { return }
+        scheduleNext()
     }
 
     private var lastDragRefresh: TimeInterval = 0
