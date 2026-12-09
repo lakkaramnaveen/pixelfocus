@@ -187,10 +187,12 @@ final class MaskController {
         while cornerPool.count < corners.count { cornerPool.append(CornerPane()) }
         for (p, c) in zip(cornerPool, corners) {
             Self.setAlpha(p, opacity)
+            // Its drawing depends only on the corner and the size: a pure move (every step of a
+            // drag) needs no redraw, but a pane reused for another corner must show the new shape
+            // in the same frame it moves (a queued redraw could show the old one for a frame).
+            let redraw = p.corner != c.corner || p.frame.size != c.rect.size
             if p.corner != c.corner { p.corner = c.corner }
-            // Its drawing depends only on the corner (redrawn when that changes) and the size: a
-            // move (every step of a drag) needs no redraw.
-            Self.setFrame(p, c.rect, stopSlide: stopSlide, display: p.frame.size != c.rect.size)
+            Self.setFrame(p, c.rect, stopSlide: stopSlide, display: redraw)
         }
         for p in cornerPool.prefix(corners.count) where !p.isVisible { p.orderFrontRegardless() }
         for p in cornerPool.dropFirst(corners.count) where p.isVisible { p.orderOut(nil) }
