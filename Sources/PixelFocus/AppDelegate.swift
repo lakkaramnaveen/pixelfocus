@@ -241,6 +241,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.restartingForUpdate = true
             self.preserveSessionOnExit = true
+            let d = UserDefaults.standard
+            if let rec = FocusSessionRecord.forDeliberateRestart(d.data(forKey: Self.sessionKey)) {
+                d.set(rec, forKey: Self.sessionKey)
+            }
             NSApp.terminate(nil)
         }
     }

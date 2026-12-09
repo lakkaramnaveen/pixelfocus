@@ -32,6 +32,15 @@ public struct FocusSessionRecord: Codable, Equatable {
     }
 
     public func encoded() -> Data? { try? JSONEncoder().encode(self) }
+
+    /// A saved record carried across a deliberate restart (an update), without its restore stamp:
+    /// a restore less than `crashLoopWindow` old would otherwise read as a crash loop, and focus
+    /// would come back off. Nil if there's no valid record.
+    public static func forDeliberateRestart(_ data: Data?) -> Data? {
+        guard var rec = decode(data) else { return nil }
+        rec.restoredAt = nil
+        return rec.encoded()
+    }
     public static func decode(_ data: Data?) -> FocusSessionRecord? {
         data.flatMap { try? JSONDecoder().decode(FocusSessionRecord.self, from: $0) }
     }

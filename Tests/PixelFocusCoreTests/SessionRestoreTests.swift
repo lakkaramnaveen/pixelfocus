@@ -42,4 +42,24 @@ final class SessionRestoreTests: XCTestCase {
         XCTAssertNil(FocusMode.follow.droppingOffscreenCrops(screens: []))
         XCTAssertNil(FocusMode.crop(anchor: nil, rect: here).droppingOffscreenCrops(screens: []))
     }
+
+    /// An update restarting within a minute of a crash restore used to come back off: the carried
+    /// record's restore stamp read as a crash loop.
+    func testDeliberateRestartDropsTheRestoreStamp() {
+        let now = Date()
+        let restored = FocusSessionRecord(mode: .follow, restoredAt: now.addingTimeInterval(-10),
+                                          timerEndsAt: now.addingTimeInterval(600))
+        XCTAssertFalse(restored.shouldRestore(now: now), "as carried before: refused")
+        let carried = FocusSessionRecord.decode(FocusSessionRecord.forDeliberateRestart(restored.encoded()))
+        XCTAssertNotNil(carried)
+        XCTAssertNil(carried?.restoredAt)
+        XCTAssertEqual(carried?.mode, .follow)
+        XCTAssertEqual(carried?.timerEndsAt, restored.timerEndsAt, "a timed session keeps its end")
+        XCTAssertEqual(carried?.shouldRestore(now: now), true)
+    }
+
+    func testDeliberateRestartWithoutARecord() {
+        XCTAssertNil(FocusSessionRecord.forDeliberateRestart(nil))
+        XCTAssertNil(FocusSessionRecord.forDeliberateRestart(Data("garbage".utf8)))
+    }
 }
