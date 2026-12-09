@@ -32,6 +32,10 @@ say "Building…"
 DEST="/Applications"
 [[ -w "$DEST" ]] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
 
+# A clean quit clears the saved focus session (it means "turned off"); keep it so an update leaves
+# focus as it was, like the in-app updater does.
+SESSION_HEX=$(defaults export com.pixelfocus.app - 2>/dev/null | plutil -extract focusSession raw -o - - 2>/dev/null | base64 -d 2>/dev/null | xxd -p | tr -d '\n' || true)
+
 if pgrep -x PixelFocus >/dev/null; then
   say "Stopping running PixelFocus…"
   # Graceful quit first (exit 0, so the crash-restart agent leaves it alone), then force.
@@ -54,6 +58,8 @@ for BIN in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
     break
   fi
 done
+
+[[ -n "$SESSION_HEX" ]] && defaults write com.pixelfocus.app focusSession -data "$SESSION_HEX"
 
 say "Launching…"
 open "$DEST/PixelFocus.app"
