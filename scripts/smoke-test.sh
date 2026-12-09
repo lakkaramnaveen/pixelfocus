@@ -35,6 +35,8 @@ other_running_app() {
   done
 }
 RESTART_APP=$(other_running_app "$APP")
+# A clean quit clears the saved focus session: keep it, so the user's copy comes back as it was.
+SESSION_BEFORE=$(defaults export com.pixelfocus.app - 2>/dev/null | plutil -extract focusSession xml1 -o - - 2>/dev/null || true)
 # Quit gracefully (exit 0) so a crash-restart launch agent doesn't bring it back mid-test.
 "$BIN" quit >/dev/null 2>&1 || true
 for _ in 1 2 3 4 5 6; do pgrep -x PixelFocus >/dev/null || break; sleep 0.5; done
@@ -42,6 +44,7 @@ pkill -x PixelFocus; sleep 0.5
 # The test shares the app's preferences domain: back them up and restore on exit.
 PREFS_BACKUP=$(mktemp)
 defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
+[[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -xml "$SESSION_BEFORE" "$PREFS_BACKUP"
 trap 'pkill -x PixelFocus 2>/dev/null; defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
 defaults write com.pixelfocus.app hasOnboarded -bool true   # skip welcome window
 defaults write com.pixelfocus.app autoVideo -string off      # deterministic: no automation

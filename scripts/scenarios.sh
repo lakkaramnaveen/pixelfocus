@@ -59,6 +59,8 @@ other_running_app() {
 echo "PixelFocus scenarios ($APP)"
 sleep 2   # a copy relaunched just before (e.g. by smoke-test.sh's cleanup) may still be starting
 RESTART_APP=$(other_running_app "$APP")
+# A clean quit clears the saved focus session: keep it, so the user's copy comes back as it was.
+SESSION_BEFORE=$(defaults export com.pixelfocus.app - 2>/dev/null | plutil -extract focusSession xml1 -o - - 2>/dev/null || true)
 # Quit until no copy has been running for 2 s in a row (an `open` may still be landing).
 for _ in 1 2 3 4 5; do
   "$BIN" quit >/dev/null 2>&1 || true
@@ -68,6 +70,7 @@ for _ in 1 2 3 4 5; do
 done
 PREFS_BACKUP=$(mktemp)
 defaults export $D "$PREFS_BACKUP" 2>/dev/null || true
+[[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -xml "$SESSION_BEFORE" "$PREFS_BACKUP"
 trap 'pkill -x PixelFocus 2>/dev/null; defaults delete '$D' 2>/dev/null; defaults import '$D' "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
 fresh_prefs() {
   defaults delete $D 2>/dev/null
