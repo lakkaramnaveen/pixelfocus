@@ -58,6 +58,14 @@ final class DeepFocusTests: XCTestCase {
         XCTAssertNil(Command(arguments: ["deep-focus", "0"]))
         XCTAssertNil(Command(arguments: ["deep-focus", "9999"]))
         XCTAssertNil(Command(arguments: ["deep-focus", "soon"]))
+        // The same lengths as `on 1h`.
+        XCTAssertEqual(Command(arguments: ["deep-focus", "1h"]), .deepFocus(minutes: 60))
+        XCTAssertEqual(Command(arguments: ["deep-focus", "45m"]), .deepFocus(minutes: 45))
+        XCTAssertEqual(Command(arguments: ["deep-focus", "12h"]), .deepFocus(minutes: 720))
+        XCTAssertNil(Command(arguments: ["deep-focus", "13h"]))
+        XCTAssertNil(Command(arguments: ["deep-focus", "+30"]))
+        XCTAssertNil(Command(arguments: ["deep-focus", "-5"]))
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=2h")!), .deepFocus(minutes: 120))
         XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=25")!), .deepFocus(minutes: 25))
         XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=end")!), .deepFocusEnd)
         for c in [Command.deepFocus(minutes: 90), .deepFocus(minutes: nil), .deepFocusEnd] {

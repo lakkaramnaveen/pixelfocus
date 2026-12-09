@@ -101,7 +101,8 @@ public enum Command: Equatable {
             case nil, "", "open", "start": self = .deepFocus(minutes: nil)
             case "end", "stop", "off": self = .deepFocusEnd
             case let v?:
-                guard let m = Int(v).flatMap(DeepFocusSession.validMinutes) else { return nil }
+                // Same lengths as `on`: "50", "45m", "1h" (digits only: no "+30").
+                guard let m = FocusTimer.parseMinutes(v).flatMap(DeepFocusSession.validMinutes) else { return nil }
                 self = .deepFocus(minutes: m)
             }
         case "login", "open-at-login":
@@ -122,7 +123,11 @@ public enum Command: Equatable {
     }
 
     static func parseAppRule(_ f: [String]) -> Command? {
-        guard f.count >= 2, !f[0].isEmpty, f[0].contains(".") else { return nil }
+        // A bundle ID is letters, digits, "." and "-" (some apps use "_"). Anything else is a typo, and
+        // "|" or ":" would be read differently by the running app (the wire form uses them).
+        guard f.count >= 2, f[0].contains("."),
+              f[0].unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0)) })
+        else { return nil }
         let behavior: AppBehavior?
         switch f[1].lowercased() {
         case "window": behavior = .window
