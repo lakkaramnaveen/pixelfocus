@@ -82,6 +82,8 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 - `swift test --sanitize=address|thread`: the same suite under sanitizers (also in CI). `SANITIZE=thread ./build.sh` instruments the whole app.
 - `scripts/energy.sh`: CPU and idle wakeups per state.
 - `scripts/smoke-test.sh`: 27 end-to-end checks (incl. URL scheme and, when a video is playing, real video automation) against the real app through the CLI, inspecting the window server for mask panels. Runs in CI too.
+- `scripts/scenarios.sh`: 98 checks over every command, mode and failure path (crash restore, crash-loop guard, corrupted preferences, hostile messages).
+- `scripts/edge-cases.sh`: 38 checks driven like a user (and worse) with a throwaway TextEdit: the front app killed, frozen (reached with a real ⌘Tab) or quitting before any switch, switch and window storms, no window in front, minimized, off-screen and oversized windows, a 300-command hammer, toggling mid-drag, dragging a frozen app's window, clicks on the black, PixelFocus killed mid-drag. Each checks the lit area against the front window in the window server (`scripts/edge-helper.swift`) and that the app answers within 0.5 s.
 
 ## Known limitations
 

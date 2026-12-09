@@ -1,0 +1,172 @@
+#!/bin/bash
+# Edge cases against the real app, driven like a user would (and worse): the front app killed,
+# frozen or quitting, switch and window storms, no window at all, windows off screen, a command
+# hammer, toggling mid-drag, clicks on the black, PixelFocus itself killed mid-drag. Every case
+# checks the lit area against the front window in the window server, and that PixelFocus still
+# answers within 0.5 s.
+#
+# Uses a throwaway TextEdit document (refuses to run if TextEdit is already open) plus Finder and
+# your terminal, which are only brought to the front, never moved. Moves the pointer and sends
+# ⌘Tab; don't touch the Mac for the ~1 minute it runs. Restores preferences and the installed copy.
+#   Usage: scripts/edge-cases.sh [path/to/PixelFocus.app]   (default: build/PixelFocus.app)
+set -uo pipefail
+cd "$(dirname "$0")/.."
+APP="${1:-build/PixelFocus.app}"
+APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
+B="$APP/Contents/MacOS/PixelFocus"
+[[ -x "$B" ]] || { echo "build first: ./build.sh"; exit 1; }
+pgrep -x TextEdit >/dev/null && { echo "TextEdit is open: close it first (this test opens and quits its own)."; exit 1; }
+
+TMP=$(mktemp -d)
+H="$TMP/edge-helper"
+swiftc -O -o "$H" scripts/edge-helper.swift 2>/dev/null || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
+case "${TERM_PROGRAM:-}" in
+  Apple_Terminal) TERMAPP=Terminal ;; iTerm.app) TERMAPP=iTerm2 ;; *) TERMAPP=Finder ;;
+esac
+
+# Hand the installed copy back as it was (focus on stays on).
+INSTALLED=""
+for p in $(pgrep -x PixelFocus); do
+  path=$(lsof -a -p "$p" -d txt -Fn 2>/dev/null | sed -n 's|^n\(.*\)/Contents/MacOS/PixelFocus$|\1|p' | head -1)
+  [[ -n "$path" && "$path" != "$APP" ]] && INSTALLED="$path"
+done
+SESSION_BEFORE=$(defaults export com.pixelfocus.app - 2>/dev/null | plutil -extract focusSession xml1 -o - - 2>/dev/null || true)
+[[ -n "$INSTALLED" ]] && { "$INSTALLED/Contents/MacOS/PixelFocus" quit >/dev/null 2>&1; sleep 1; }
+"$B" quit >/dev/null 2>&1; sleep 0.5
+PREFS_BACKUP="$TMP/prefs.plist"
+defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
+[[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -xml "$SESSION_BEFORE" "$PREFS_BACKUP"
+cleanup() {
+  "$B" quit >/dev/null 2>&1; sleep 0.5; pkill -f "$B" 2>/dev/null
+  pkill -CONT -x TextEdit 2>/dev/null; osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
+  defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null
+  [[ -n "$INSTALLED" ]] && open -g "$INSTALLED"
+  "$H" activate "$TERMAPP" >/dev/null 2>&1
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+defaults write com.pixelfocus.app hasOnboarded -bool true
+defaults write com.pixelfocus.app showHints -bool false
+defaults write com.pixelfocus.app autoVideo -string off
+defaults write com.pixelfocus.app deepFocusWiFiOff -bool false
+
+PASS=0; FAIL=0; PID=""
+ok()  { echo "  ✓ $1"; PASS=$((PASS+1)); }
+bad() { echo "  ✗ $1"; FAIL=$((FAIL+1)); }
+ms()  { perl -MTime::HiRes=time -e 'printf "%d", time*1000'; }
+# lit <name> [settle] [nowin-ok]: the lit area matches the front window (or there is none to light).
+lit() {
+  sleep "${2:-0.6}"; local r; r=$("$H" check)
+  case "$r" in
+    OK*) ok "$1";;
+    NOWIN*) if [[ -n "${3:-}" ]]; then ok "$1 (no window in front)"; else bad "$1 — $r"; fi;;
+    *) bad "$1 — $r";;
+  esac
+}
+# alive <name>: same process, answering quickly, focus on.
+alive() {
+  local t0 s t; t0=$(ms); s=$("$B" status 2>&1); t=$(( $(ms) - t0 ))
+  local p; p=$(pgrep -f "$B" | head -1)
+  if [[ "$s" == on* && "$p" == "$PID" && $t -lt 500 ]]; then ok "$1 (answered in $t ms)"
+  else bad "$1 — status '$s' in $t ms, pid ${p:-none} (was $PID)"; fi
+}
+start_app() { ("$B" >/dev/null 2>&1 &); sleep 2; PID=$(pgrep -f "$B" | head -1); "$B" on >/dev/null; sleep 0.5; }
+# A TextEdit document in front at a known place (System Events: TextEdit's own bounds are unreliable).
+doc() {
+  osascript -e 'tell application "TextEdit"
+activate
+if (count of documents) is 0 then make new document
+end tell' -e 'delay 0.4' -e 'tell application "System Events" to tell process "TextEdit"' \
+            -e 'set size of window 1 to {586, 488}' -e 'set position of window 1 to {400, 200}' -e 'end tell' >/dev/null
+}
+TITLE_X=700; TITLE_Y=212   # on the document's title bar at {400, 200}
+
+echo "PixelFocus edge cases ($APP)"
+
+echo "1. Front app force-killed"
+doc; start_app; lit "document lit"
+kill -9 "$(pgrep -x TextEdit)"; lit "after kill -9, the next app is lit" 1.0 nowin; alive "after kill -9"
+
+echo "2. Front app quits before any app switch"
+"$B" quit >/dev/null; sleep 1; doc; start_app; lit "document lit (front app read at launch)"
+osascript -e 'tell application "TextEdit" to quit saving no'; lit "after quit" 1.0 nowin; alive "after quit"
+
+echo "3. Frozen front app, reached with a real ⌘Tab"
+doc; "$H" activate "$TERMAPP"; "$H" activate TextEdit; sleep 0.3
+TE=$(pgrep -x TextEdit); kill -STOP "$TE"
+for _ in 1 2 3 4 5; do "$H" activate "$TERMAPP"; sleep 0.3; "$H" cmdtab; sleep 0.3; done
+alive "with a frozen app in front"; lit "frozen app's window lit"
+kill -CONT "$TE"; sleep 1; lit "thawed"; alive "after thaw"
+
+echo "4. App switch storm"
+STORM=60 "$H" activate TextEdit "$TERMAPP" Finder; lit "60 random switches end on the document"; alive "after the storm"
+
+echo "5. Window storm"
+osascript -e 'tell application "TextEdit"
+activate
+repeat 15 times
+make new document
+end repeat
+end tell' >/dev/null; lit "15 windows opened"
+osascript -e 'tell application "TextEdit"
+repeat while (count of documents) > 1
+close document 1 saving no
+end repeat
+end tell' >/dev/null; doc; lit "14 closed"; alive "after the window storm"
+
+echo "6. No window in front, then one appears"
+osascript -e 'tell application "TextEdit" to close every document saving no' >/dev/null; "$H" activate TextEdit
+lit "app without windows" 0.6 nowin
+osascript -e 'tell application "TextEdit" to make new document' >/dev/null; lit "new window lit at once" 0.4; alive "no-window case"
+
+echo "7. Minimize and restore"
+doc
+osascript -e 'tell application "System Events" to tell process "TextEdit" to set value of attribute "AXMinimized" of window 1 to true' >/dev/null
+lit "minimized" 1.0 nowin
+osascript -e 'tell application "TextEdit" to set miniaturized of window 1 to false' >/dev/null; "$H" activate TextEdit; lit "restored" 1.0
+
+echo "8. Off screen and oversized"
+osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of window 1 to {-300, 200}' >/dev/null; lit "half off the left edge"
+osascript -e 'tell application "System Events" to tell process "TextEdit"' -e 'set position of window 1 to {0, 30}' -e 'set size of window 1 to {4000, 3000}' -e 'end tell' >/dev/null
+lit "bigger than the screen"
+doc; lit "back to normal"
+
+echo "9. Command hammer (300 random commands, 10 at a time)"
+CMDS=(on off toggle follow pin "darkness 50" "darkness 100" status stats doctor "darkness 0" "darkness 101" "on 0" bogus)
+for _ in $(seq 1 30); do
+  for _ in $(seq 1 10); do "$B" ${CMDS[$((RANDOM % ${#CMDS[@]}))]} >/dev/null 2>&1 & done; wait
+done
+[[ "$(pgrep -f "$B" | head -1)" == "$PID" ]] && ok "same process after the hammer" || bad "PixelFocus restarted or died during the hammer"
+"$B" on >/dev/null; "$B" follow >/dev/null; "$B" darkness 100 >/dev/null; "$H" activate TextEdit; lit "after the hammer"; alive "after the hammer"
+
+echo "10. Toggling during a drag"
+doc; ("$H" drag $TITLE_X $TITLE_Y 2 &); for _ in $(seq 1 20); do "$B" toggle >/dev/null; sleep 0.08; done; wait
+[[ "$("$B" status)" == on* ]] || "$B" on >/dev/null
+lit "after 20 toggles mid-drag" 0.8; alive "after toggles mid-drag"
+
+echo "11. Front app relaunched (new pid)"
+osascript -e 'tell application "TextEdit" to quit saving no'; sleep 1; doc; lit "relaunched app lit"
+
+echo "12. Dragging a frozen app's window (the window server moves it anyway)"
+doc; TE=$(pgrep -x TextEdit); kill -STOP "$TE"; "$H" drag $TITLE_X $TITLE_Y 1; lit "lit area followed the frozen window"
+alive "after dragging a frozen window"; kill -CONT "$TE"; sleep 1; lit "thawed"
+
+echo "13. Clicks on the black"
+# Bottom-right of the main display: black, away from the document at {400, 200}.
+read -r _ _ SW SH <<<"$(osascript -e 'tell application "Finder" to get bounds of window of desktop' | tr -d ',')"
+BX=$((SW - 150)); BY=$((SH - 150))
+doc; "$H" click $BX $BY 1; sleep 0.5
+FR=$(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')
+[[ "$FR" == TextEdit ]] && ok "a click on black leaves the app in front" || bad "a click on black brought $FR to the front"
+lit "after a click on black"
+"$H" click $BX $BY 2; sleep 0.6
+[[ "$("$B" status)" == off* ]] && ok "a double-click on black turns focus off" || bad "double-click on black: $("$B" status)"
+"$B" on >/dev/null; lit "back on"
+
+echo "14. PixelFocus killed mid-drag"
+doc; ("$H" drag $TITLE_X $TITLE_Y 2 &); sleep 0.5; kill -9 "$PID"; wait; sleep 1
+start_app; lit "relaunched, lit again"; alive "relaunched"
+
+echo
+echo "Passed $PASS, failed $FAIL"
+[[ $FAIL -eq 0 ]]

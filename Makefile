@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup test sanitize build universal run smoke scenarios windows energy install uninstall icon clean soak
+.PHONY: help setup test sanitize build universal run smoke scenarios edge windows energy install uninstall icon clean soak
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36mmake %-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -35,6 +35,9 @@ smoke: build ## End-to-end test against the real app (briefly blacks out the scr
 
 scenarios: build ## Every command, mode and failure path against the real app (~5 min, blacks out the screen)
 	scripts/scenarios.sh
+
+edge: build ## Edge cases: front app killed/frozen/quitting, storms, hammer, drags, clicks on black (~1.5 min, drives the pointer)
+	scripts/edge-cases.sh
 
 windows: ## Live check: Chrome small / Zoom / Fill / full screen vs. the menu bar (drives Chrome, ~30 s)
 	swift scripts/window-states.swift
