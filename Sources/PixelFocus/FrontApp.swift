@@ -9,7 +9,11 @@ import AppKit
 /// that's what this keeps. Start it before anything else observes activations.
 enum FrontApp {
     private static var activated: NSRunningApplication?
-    private static var token: NSObjectProtocol?
+    /// Its pid, read once: on current macOS even `processIdentifier` can refetch the app's details
+    /// from LaunchServices with a synchronous round trip (measured in a drag profile), and the
+    /// window refresh asks for the front app's pid up to 120 times a second.
+    private static var activatedPID: pid_t?
+    private static var tokens: [NSObjectProtocol] = []
     /// Counts app switches, so answers cached about the app in front can tell they're stale.
     private(set) static var switches = 0
     /// Where the click that brought the app in front landed (AppKit global coordinates); nil when
@@ -24,18 +28,37 @@ enum FrontApp {
     }
 
     static func start() {
-        guard token == nil else { return }
-        token = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
-            if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { activated = app }
+        guard tokens.isEmpty else { return }
+        let nc = NSWorkspace.shared.notificationCenter
+        tokens.append(nc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
+            if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                activated = app
+                activatedPID = app.processIdentifier
+            }
             switches &+= 1
             clickPoint = Self.recentClick()
-        }
+        })
+        // Forget an app that quit. (Asking `isTerminated` instead is a synchronous round trip to
+        // LaunchServices on every call.)
+        tokens.append(nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { n in
+            if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+               let pid = activatedPID, app.processIdentifier == pid { activated = nil; activatedPID = nil }
+        })
     }
 
     /// The app in front (before the first switch, or after it quit: macOS's own answer).
     static var current: NSRunningApplication? {
-        if let a = activated, !a.isTerminated { return a }
+        if let a = activated { return a }
         return NSWorkspace.shared.frontmostApplication
+    }
+
+    /// The pid of `current`, without asking LaunchServices once it's known. For hot paths.
+    static var currentPID: pid_t? {
+        if let p = activatedPID { return p }
+        // Before the first switch (just launched): read once, then kept like a switch's.
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        activated = app
+        activatedPID = app.processIdentifier
+        return activatedPID
     }
 }

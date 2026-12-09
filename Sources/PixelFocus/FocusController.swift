@@ -142,7 +142,7 @@ final class FocusController {
     /// Follows the app in front (FrontApp has already taken it from the switch notification).
     private func watchFrontApp() {
         guard isEnabled else { return }
-        windowEvents.watch(FrontApp.current?.processIdentifier)
+        windowEvents.watch(FrontApp.currentPID)
     }
 
     /// Whether changes may be animated: the setting is on and Reduce Motion is off.

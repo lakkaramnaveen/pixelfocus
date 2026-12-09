@@ -188,7 +188,9 @@ final class MaskController {
         for (p, c) in zip(cornerPool, corners) {
             Self.setAlpha(p, opacity)
             if p.corner != c.corner { p.corner = c.corner }
-            Self.setFrame(p, c.rect, stopSlide: stopSlide, display: true)
+            // Its drawing depends only on the corner (redrawn when that changes) and the size: a
+            // move (every step of a drag) needs no redraw.
+            Self.setFrame(p, c.rect, stopSlide: stopSlide, display: p.frame.size != c.rect.size)
         }
         for p in cornerPool.prefix(corners.count) where !p.isVisible { p.orderFrontRegardless() }
         for p in cornerPool.dropFirst(corners.count) where p.isVisible { p.orderOut(nil) }

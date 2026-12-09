@@ -366,7 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Per-app rules
 
     @objc private func frontAppChanged() {
-        if FrontApp.current?.processIdentifier != ruleVideoDeclinedPID {
+        if FrontApp.currentPID != ruleVideoDeclinedPID {
             ruleVideoDeclinedPID = nil
         }
         applyAppRule()
@@ -635,7 +635,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func followFocus() {
         automation.userSetEnabled(true, onBattery: power.onBattery)
-        ruleVideoDeclinedPID = FrontApp.current?.processIdentifier
+        ruleVideoDeclinedPID = FrontApp.currentPID
         ruleVideoActive = false
         focus.setMode(.follow)
     }
@@ -873,7 +873,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Rule-driven video mode follows window switches inside the app (e.g. another Chrome window).
         if ruleVideoActive, let main = focus.mainWindow(ofPID: win.pid), main.id != id,
-           FrontApp.current?.processIdentifier == win.pid {
+           FrontApp.currentPID == win.pid {
             focusVideo(pid: win.pid, automatic: true)
             return
         }

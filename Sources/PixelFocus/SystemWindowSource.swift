@@ -6,7 +6,7 @@ import PixelFocusCore
 /// `CGWindowListCopyWindowInfo` returns bounds, PID, layer and alpha without any privacy
 /// permission (window *titles* need Screen Recording; they're only a bonus hint for PiP).
 struct SystemWindowSource: WindowSource {
-    var frontmostPID: Int32? { FrontApp.current?.processIdentifier }
+    var frontmostPID: Int32? { FrontApp.currentPID }
     var activationClick: CGPoint? { FrontApp.clickPoint }
 
     /// One window-server query per refresh: the normal, picture-in-picture, pop-up and dialog
