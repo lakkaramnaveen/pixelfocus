@@ -28,6 +28,7 @@ final class FocusTracker {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         stats = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(FocusStats.self, from: $0) } ?? FocusStats()
+        stats.convertLegacyKeys()   // saved before keys were always Gregorian
     }
 
     /// Stats including the stretch being counted right now (for the menu and `stats`).

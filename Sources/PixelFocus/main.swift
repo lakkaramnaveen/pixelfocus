@@ -89,8 +89,9 @@ if let first = args.first {
             if running, let report = request(.savings) { print(report) }
             else {
                 // Not running: the saved totals are still in the preferences.
-                let model = UserDefaults.standard.data(forKey: "savingsModel")
+                var model = UserDefaults.standard.data(forKey: "savingsModel")
                     .flatMap { try? JSONDecoder().decode(SavingsModel.self, from: $0) } ?? SavingsModel()
+                model.convertLegacyKeys()
                 print(model.reportLines(now: Date(), currentWatts: nil, fullChargeWh: PowerMeter.read()?.fullChargeWh)
                     .joined(separator: "\n"))
             }
@@ -98,8 +99,9 @@ if let first = args.first {
             if running, let report = request(.stats) { print(report) }
             else {
                 // Not running: the stats are in the preferences.
-                let stats = UserDefaults.standard.data(forKey: "focusStats")
+                var stats = UserDefaults.standard.data(forKey: "focusStats")
                     .flatMap { try? JSONDecoder().decode(FocusStats.self, from: $0) } ?? FocusStats()
+                stats.convertLegacyKeys()
                 print(stats.reportLines(now: Date()).joined(separator: "\n"))
             }
         case .doctor:

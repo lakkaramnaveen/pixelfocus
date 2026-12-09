@@ -60,6 +60,8 @@ public struct SavingsModel: Codable, Equatable {
     public private(set) var savedWhByHour: [String: Double] = [:]
     /// Everything ever saved; never trimmed.
     public private(set) var lifetimeWh: Double = 0
+    /// `DayKeys.marker` once the keys are Gregorian; nil in data saved before that.
+    public private(set) var keyCalendar: String? = DayKeys.marker
 
     public static let keepDays = 800
     public static let keepHours = 48
@@ -68,7 +70,7 @@ public struct SavingsModel: Codable, Equatable {
 
     // Older versions stored only `savedWhByDay`; decode what's there and derive the rest.
     private enum CodingKeys: String, CodingKey {
-        case wattsPerFullCoverage, calibrations, savedWhByDay, savedWhByHour, lifetimeWh
+        case wattsPerFullCoverage, calibrations, savedWhByDay, savedWhByHour, lifetimeWh, keyCalendar
     }
 
     public init(from decoder: Decoder) throws {
@@ -81,6 +83,15 @@ public struct SavingsModel: Codable, Equatable {
         savedWhByHour = (try c.decodeIfPresent([String: Double].self, forKey: .savedWhByHour) ?? [:]).filter { sane($0.value) }
         lifetimeWh = try c.decodeIfPresent(Double.self, forKey: .lifetimeWh).flatMap { sane($0) ? $0 : nil }
             ?? savedWhByDay.values.reduce(0, +)
+        keyCalendar = try c.decodeIfPresent(String.self, forKey: .keyCalendar)
+    }
+
+    /// Converts keys saved in the system calendar by older versions (once; Gregorian data is unchanged).
+    public mutating func convertLegacyKeys(from old: Calendar = .current) {
+        guard keyCalendar == nil else { return }
+        savedWhByDay = DayKeys.convert(savedWhByDay, from: old)
+        savedWhByHour = DayKeys.convert(savedWhByHour, from: old)
+        keyCalendar = DayKeys.marker
     }
 
     public static let minSamples = 3
@@ -107,7 +118,7 @@ public struct SavingsModel: Codable, Equatable {
         wattsPerFullCoverage.map { $0 * max(0, min(1, coverage)) }
     }
 
-    public mutating func addSaved(watts: Double, seconds: Double, at date: Date, calendar: Calendar = .current) {
+    public mutating func addSaved(watts: Double, seconds: Double, at date: Date, calendar: Calendar = DayKeys.calendar) {
         guard watts > 0, seconds > 0 else { return }
         let wh = watts * seconds / 3600
         savedWhByDay[Self.dayKey(date, calendar: calendar), default: 0] += wh
@@ -121,19 +132,19 @@ public struct SavingsModel: Codable, Equatable {
     public func savedWh(day: String) -> Double { savedWhByDay[day] ?? 0 }
 
     /// The current clock hour.
-    public func savedThisHour(now: Date, calendar: Calendar = .current) -> Double {
+    public func savedThisHour(now: Date, calendar: Calendar = DayKeys.calendar) -> Double {
         savedWhByHour[Self.hourKey(now, calendar: calendar)] ?? 0
     }
 
     /// The last `days` calendar days including today (1 = today).
-    public func savedWh(lastDays days: Int, now: Date, calendar: Calendar = .current) -> Double {
+    public func savedWh(lastDays days: Int, now: Date, calendar: Calendar = DayKeys.calendar) -> Double {
         guard days > 0, let first = calendar.date(byAdding: .day, value: -(days - 1), to: now) else { return 0 }
         let from = Self.dayKey(first, calendar: calendar)
         return savedWhByDay.filter { $0.key >= from }.values.reduce(0, +)
     }
 
     /// The calendar year containing `now`.
-    public func savedThisYear(now: Date, calendar: Calendar = .current) -> Double {
+    public func savedThisYear(now: Date, calendar: Calendar = DayKeys.calendar) -> Double {
         let prefix = String(format: "%04d-", calendar.component(.year, from: now))
         return savedWhByDay.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +)
     }
@@ -148,14 +159,12 @@ public struct SavingsModel: Codable, Equatable {
         return (remainingWh / drawWatts - remainingWh / (drawWatts + savedWatts)) * 60
     }
 
-    public static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    public static func dayKey(_ date: Date, calendar: Calendar = DayKeys.calendar) -> String {
+        DayKeys.day(date, calendar: calendar)
     }
 
-    public static func hourKey(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day, .hour], from: date)
-        return String(format: "%04d-%02d-%02dT%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0)
+    public static func hourKey(_ date: Date, calendar: Calendar = DayKeys.calendar) -> String {
+        DayKeys.hour(date, calendar: calendar)
     }
 }
 
@@ -183,7 +192,7 @@ extension SavingsModel {
     /// `pixelfocus savings`: what focus mode has saved, as "label  value" lines.
     /// `currentWatts` is the live saving (nil when focus is off); `fullChargeWh` the battery size.
     public func reportLines(now: Date, currentWatts: Double?, fullChargeWh: Double?,
-                            calendar: Calendar = .current) -> [String] {
+                            calendar: Calendar = DayKeys.calendar) -> [String] {
         guard wattsPerFullCoverage != nil else {
             return ["Not measured yet: choose Measure Power Savings… in the menu once, on battery."]
         }
@@ -206,7 +215,7 @@ extension SavingsModel {
 extension SavingsModel {
     /// One entry per calendar day, oldest first, ending today; days without savings are 0
     /// (so the chart's bars line up with the calendar instead of skipping gaps).
-    public func dailySeries(days: Int, now: Date, calendar: Calendar = .current) -> [(day: Date, wh: Double)] {
+    public func dailySeries(days: Int, now: Date, calendar: Calendar = DayKeys.calendar) -> [(day: Date, wh: Double)] {
         guard days > 0 else { return [] }
         let today = calendar.startOfDay(for: now)
         return (0..<days).reversed().compactMap { back in

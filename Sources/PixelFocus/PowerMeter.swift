@@ -23,7 +23,8 @@ final class PowerMeter: ObservableObject {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: defaultsKey),
-           let m = try? JSONDecoder().decode(SavingsModel.self, from: data) {
+           var m = try? JSONDecoder().decode(SavingsModel.self, from: data) {
+            m.convertLegacyKeys()   // saved before keys were always Gregorian
             model = m
         } else {
             model = SavingsModel()

@@ -5,8 +5,10 @@ import Foundation
 /// Stored as seconds per local calendar day. A session is split at midnight, so a late-night
 /// session counts toward both days. Kept for about a year; older days are pruned.
 public struct FocusStats: Codable, Equatable {
-    /// Focused seconds per local day, keyed "yyyy-MM-dd".
+    /// Focused seconds per local day, keyed "yyyy-MM-dd" (Gregorian: `DayKeys`).
     public private(set) var days: [String: TimeInterval] = [:]
+    /// `DayKeys.marker` once the keys are Gregorian; nil in data saved before that.
+    public private(set) var keyCalendar: String? = DayKeys.marker
 
     /// A day counts toward the streak with at least one pomodoro (25 min) of focus.
     public static let dailyGoal: TimeInterval = 25 * 60
@@ -16,13 +18,19 @@ public struct FocusStats: Codable, Equatable {
 
     public init() {}
 
-    public static func key(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    public static func key(_ date: Date, calendar: Calendar = DayKeys.calendar) -> String {
+        DayKeys.day(date, calendar: calendar)
+    }
+
+    /// Converts keys saved in the system calendar by older versions (once; Gregorian data is unchanged).
+    public mutating func convertLegacyKeys(from old: Calendar = .current) {
+        guard keyCalendar == nil else { return }
+        days = DayKeys.convert(days, from: old)
+        keyCalendar = DayKeys.marker
     }
 
     /// Adds a focus session, split across midnights.
-    public mutating func record(from start: Date, to end: Date, calendar: Calendar = .current) {
+    public mutating func record(from start: Date, to end: Date, calendar: Calendar = DayKeys.calendar) {
         guard end > start, end.timeIntervalSince(start) <= Self.maxSession else { return }
         var t = start
         while t < end {
@@ -36,19 +44,19 @@ public struct FocusStats: Codable, Equatable {
     }
 
     /// These stats plus a session still running since `start` (what the menu shows live).
-    public func including(sessionFrom start: Date?, now: Date, calendar: Calendar = .current) -> FocusStats {
+    public func including(sessionFrom start: Date?, now: Date, calendar: Calendar = DayKeys.calendar) -> FocusStats {
         guard let start else { return self }
         var s = self
         s.record(from: start, to: now, calendar: calendar)
         return s
     }
 
-    public func seconds(on date: Date, calendar: Calendar = .current) -> TimeInterval {
+    public func seconds(on date: Date, calendar: Calendar = DayKeys.calendar) -> TimeInterval {
         days[Self.key(date, calendar: calendar)] ?? 0
     }
 
     /// Total over the last `n` days, today included.
-    public func seconds(lastDays n: Int, now: Date, calendar: Calendar = .current) -> TimeInterval {
+    public func seconds(lastDays n: Int, now: Date, calendar: Calendar = DayKeys.calendar) -> TimeInterval {
         (0..<max(0, n)).reduce(0) { sum, back in
             guard let d = calendar.date(byAdding: .day, value: -back, to: now) else { return sum }
             return sum + seconds(on: d, calendar: calendar)
@@ -57,7 +65,7 @@ public struct FocusStats: Codable, Equatable {
 
     /// Consecutive days, ending today, with at least `dailyGoal` of focus. A streak isn't
     /// broken before the day is over: if today hasn't reached the goal yet, it counts from yesterday.
-    public func streak(asOf now: Date, calendar: Calendar = .current) -> Int {
+    public func streak(asOf now: Date, calendar: Calendar = DayKeys.calendar) -> Int {
         var day = now
         if seconds(on: day, calendar: calendar) < Self.dailyGoal {
             guard let y = calendar.date(byAdding: .day, value: -1, to: day) else { return 0 }
@@ -73,7 +81,7 @@ public struct FocusStats: Codable, Equatable {
     }
 
     /// The longest run of goal days on record.
-    public func bestStreak(calendar: Calendar = .current) -> Int {
+    public func bestStreak(calendar: Calendar = DayKeys.calendar) -> Int {
         let goalDays = days.filter { $0.value >= Self.dailyGoal }.keys.sorted()
         var best = 0, run = 0
         var previous: Date?
@@ -94,7 +102,7 @@ public struct FocusStats: Codable, Equatable {
     }
 
     /// `pixelfocus stats`: today, streaks, and recent totals.
-    public func reportLines(now: Date, calendar: Calendar = .current) -> [String] {
+    public func reportLines(now: Date, calendar: Calendar = DayKeys.calendar) -> [String] {
         let today = seconds(on: now, calendar: calendar)
         let goal = today >= Self.dailyGoal ? "goal reached" : "\(Self.format(Self.dailyGoal - today)) to the daily goal"
         let week = seconds(lastDays: 7, now: now, calendar: calendar)
@@ -108,12 +116,12 @@ public struct FocusStats: Codable, Equatable {
     }
 
     /// How much is left today to reach the daily goal (0 once reached).
-    public func remainingToGoal(now: Date, calendar: Calendar = .current) -> TimeInterval {
+    public func remainingToGoal(now: Date, calendar: Calendar = DayKeys.calendar) -> TimeInterval {
         max(0, Self.dailyGoal - seconds(on: now, calendar: calendar))
     }
 
     /// "Focused today: 1 h 20 min · 3-day streak", or with the time still needed for the goal.
-    public func summary(now: Date, calendar: Calendar = .current) -> String {
+    public func summary(now: Date, calendar: Calendar = DayKeys.calendar) -> String {
         var line = "Focused today: \(Self.format(seconds(on: now, calendar: calendar)))"
         let streak = streak(asOf: now, calendar: calendar)
         let left = remainingToGoal(now: now, calendar: calendar)
@@ -129,7 +137,7 @@ public struct FocusStats: Codable, Equatable {
 
     /// Shown when focus turns off: "Focused 42 min · daily goal reached · 3-day streak", or nil
     /// for a short session. Call it with stats that already include the session.
-    public func sessionSummary(seconds session: TimeInterval, now: Date, calendar: Calendar = .current) -> String? {
+    public func sessionSummary(seconds session: TimeInterval, now: Date, calendar: Calendar = DayKeys.calendar) -> String? {
         guard session.isFinite, session >= Self.summaryMinimum else { return nil }
         var parts = ["Focused \(Self.format(session))"]
         let today = seconds(on: now, calendar: calendar)
