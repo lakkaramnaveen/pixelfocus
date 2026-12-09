@@ -30,12 +30,13 @@ for p in $(pgrep -x PixelFocus); do
   path=$(lsof -a -p "$p" -d txt -Fn 2>/dev/null | sed -n 's|^n\(.*\)/Contents/MacOS/PixelFocus$|\1|p' | head -1)
   [[ -n "$path" && "$path" != "$APP" ]] && INSTALLED="$path"
 done
-SESSION_BEFORE=$(defaults export com.pixelfocus.app - 2>/dev/null | plutil -extract focusSession xml1 -o - - 2>/dev/null || true)
+source scripts/session.sh
+SESSION_BEFORE=$(session_carry)
 [[ -n "$INSTALLED" ]] && { "$INSTALLED/Contents/MacOS/PixelFocus" quit >/dev/null 2>&1; sleep 1; }
 "$B" quit >/dev/null 2>&1; sleep 0.5
 PREFS_BACKUP="$TMP/prefs.plist"
 defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
-[[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -xml "$SESSION_BEFORE" "$PREFS_BACKUP"
+[[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -data "$SESSION_BEFORE" "$PREFS_BACKUP"
 cleanup() {
   "$B" quit >/dev/null 2>&1; sleep 0.5; pkill -f "$B" 2>/dev/null
   pkill -CONT -x TextEdit 2>/dev/null; osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
