@@ -90,4 +90,19 @@ final class NotificationBannerTests: XCTestCase {
         let deep = HoleResolver(selfPID: 1, allowsPictureInPicture: { $0.pid == 10 }).resolve(mode: .follow, source: src, previous: nil)
         XCTAssertEqual(deep.holes.map(\.rect), [page.frame])
     }
+
+    /// Measured (macOS 27): other system UI that draws a full-screen transparent window below the
+    /// mask, each of which used to light the whole screen: Spotlight (layer 23, below the menu bar,
+    /// with its search field as a separate window), and the screenshot tool (layer 24, which stays
+    /// for a few seconds after ⇧⌘4/⇧⌘5 closes; the tool's own toolbar and selection are above the mask).
+    func testSpotlightAndScreenshotOverlays() {
+        let b: [Int32: String] = [70: "com.apple.campo", 80: "com.apple.screencaptureui"]
+        let spotlightLayer = RawWindow(id: 1, pid: 70, layer: 23, alpha: 1, frame: CGRect(x: 0, y: 0, width: 1728, height: 1084))
+        let spotlightField = RawWindow(id: 2, pid: 70, layer: 23, alpha: 1, frame: CGRect(x: 687, y: 410, width: 640, height: 64))
+        let screenshotLeftover = RawWindow(id: 3, pid: 80, layer: 24, alpha: 1, frame: screen)
+        let s = WindowSnapshot.classify([spotlightLayer, spotlightField, screenshotLeftover], screens: [screen], selfPID: 1,
+                                        maskLayer: 26, bundleID: { b[$0] })
+        XCTAssertEqual(s.floating.map(\.id), [2], "the search field is lit")
+        XCTAssertEqual(s.overlays.map(\.id), [1, 3], "the full-screen layers are not")
+    }
 }
