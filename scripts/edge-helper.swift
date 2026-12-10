@@ -4,6 +4,8 @@
 //   click <x> <y> [count]   click (count 2: double-click), put the pointer back
 //   activate <app>...       activate each app in turn; with STORM=<n>: n random switches 40 ms apart, ending on the first
 //   cmdtab                  ⌘Tab with Command really held (reaches even a frozen app)
+//   blackspot               "x y" of a point that's black: under PixelFocus's mask, and under no
+//                           floating window (a picture-in-picture video there is lit on purpose)
 // Coordinates are the window server's (top-left origin).
 import AppKit
 
@@ -93,6 +95,27 @@ case "cmdtab":
     key(55, true, .maskCommand); usleep(50_000)                                  // ⌘ down
     key(48, true, .maskCommand); usleep(30_000); key(48, false, .maskCommand)  // Tab
     usleep(50_000); key(55, false, []); usleep(50_000)                          // ⌘ up
+
+case "blackspot":
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let layer = { (w: [String: Any]) in w["kCGWindowLayer"] as? Int ?? -1 }
+    let mine = { (w: [String: Any]) in (w["kCGWindowOwnerName"] as? String) == "PixelFocus" }
+    let panes = list.filter { mine($0) && layer($0) == 26 && ($0["kCGWindowAlpha"] as? Double ?? 1) > 0.5 }.map(rect)
+    // Anything that may be lit or take the click: floating windows below the mask, the front window.
+    let lit = list.filter { !mine($0) && (1...25).contains(layer($0)) && rect($0).width < 1700 }.map(rect)
+        + list.filter { !mine($0) && layer($0) == 0 }.prefix(1).map(rect)
+    // From the bottom-right inwards, clear of the menu bar and the Dock's edge.
+    let screen = NSScreen.screens.first?.frame ?? .zero
+    for y in stride(from: screen.height - 150, to: 120, by: -40) {
+        for x in stride(from: screen.width - 150, to: 100, by: -40) {
+            let p = CGPoint(x: x, y: y)
+            if panes.contains(where: { $0.insetBy(dx: 20, dy: 20).contains(p) }),
+               !lit.contains(where: { $0.insetBy(dx: -30, dy: -30).contains(p) }) {
+                print(Int(x), Int(y)); exit(0)
+            }
+        }
+    }
+    print("none"); exit(1)
 
 default:
     print("unknown subcommand \(cmd)"); exit(2)

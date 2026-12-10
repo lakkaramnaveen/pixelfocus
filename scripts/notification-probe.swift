@@ -1,7 +1,7 @@
 // Used by scripts/notifications.sh. Posts a notification and watches, every 20 ms, where
 // Notification Center's banner is (Accessibility) and what PixelFocus's black covers.
-// Optional third argument: "burst" posts 3 at once (stacked banners); "hover" puts the pointer on
-// the banner for 3 s once it shows (it expands, and stays up while hovered), then back.
+// Optional third argument: "burst" posts 3 at once (stacked banners); "flood" posts 20; "hover" puts
+// the pointer on the banner for 3 s once it shows (it expands, and stays up while hovered), then back.
 // Prints one line: banner_ms lit_ms leak_ms dark_again_ms  (-1 = never)
 //   banner_ms     when the banner element appeared (after posting)
 //   lit_ms        when the banner's centre was first not covered by the black
@@ -22,6 +22,7 @@ func frame(_ e: AXUIElement) -> CGRect {
 }
 func banner() -> CGRect? {
     let app = AXUIElementCreateApplication(nc)
+    AXUIElementSetMessagingTimeout(app, 0.2)   // Notification Center may be frozen on purpose
     func walk(_ e: AXUIElement, _ d: Int) -> CGRect? {
         if (attr(e, kAXSubroleAttribute) as? String) == "AXNotificationCenterBanner" { return frame(e) }
         guard d < 6 else { return nil }
@@ -42,7 +43,7 @@ func covered(_ p: CGPoint) -> Bool {
 let variant = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : ""
 let start = Date()
 func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
-for i in 1...(variant == "burst" ? 3 : 1) {
+for i in 1...(variant == "burst" ? 3 : variant == "flood" ? 20 : 1) {
     Process.launchedProcess(launchPath: "/usr/bin/osascript",
                             arguments: ["-e", "display notification \"Focus test \(i) \(Int.random(in: 1000...9999))\" with title \"PixelFocus test\""])
 }

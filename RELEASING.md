@@ -3,7 +3,7 @@
 ## Everyday flow
 
 1. Work on `dev`. Before a release run everything on a Mac with a GUI session:
-   `make test sanitize smoke scenarios edge notifications` (the last four black out the screen for a few
+   `make test sanitize smoke scenarios edge notifications latency` (the last five black out the screen for a few
    minutes; `edge` also drives the pointer and ⌘Tab, so leave the Mac alone while it runs).
 2. Bump `VERSION`, update `CHANGELOG.md`, push `dev`, and wait for **CI** and **Compatibility**
    (macOS 26 and Intel) to pass.

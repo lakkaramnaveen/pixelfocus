@@ -103,8 +103,11 @@ final class MaskController {
     enum Transition { case instant, animated }
     /// Short, and eased out: the lit area moves most in the first frames, so the window you
     /// switched to is (nearly) uncovered at once and only the last few points glide.
-    static let slideDuration: TimeInterval = 0.12
-    static let fadeDuration: TimeInterval = 0.22
+    /// (Measured with scripts/latency.sh: the black starts moving ~10 ms after an app switch and
+    /// ~30–40 ms after ⌘`, so the animation was most of what you waited for; shortened from
+    /// 0.12 / 0.22 s.)
+    static let slideDuration: TimeInterval = 0.08
+    static let fadeDuration: TimeInterval = 0.15
 
     private var visibleCount: Int { pool.filter(\.isVisible).count }
     private var visibleCornerCount: Int { cornerPool.filter(\.isVisible).count }
@@ -248,6 +251,19 @@ final class MaskController {
     }
 
     /// Drop cached panes, e.g. after a display configuration change.
+    /// Typical pane counts (one window lit, rounded corners): a cold first "on" then just shows them.
+    static let prewarmPanes = 12, prewarmCorners = 8
+
+    /// Creates the usual panes ahead of time, hidden (see `FocusController.prewarm`).
+    func prewarm() {
+        while pool.count < Self.prewarmPanes {
+            let p = MaskPane()
+            p.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
+            pool.append(p)
+        }
+        while cornerPool.count < Self.prewarmCorners { cornerPool.append(CornerPane()) }
+    }
+
     func reset() {
         hide()
         pool.forEach { $0.close() }

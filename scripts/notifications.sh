@@ -3,7 +3,8 @@
 # must stay black the whole time, and its spot must turn black again once it leaves. (Banners are
 # shown in a transparent full-screen window, which used to light the whole screen while one was up.)
 #
-# Posts real notifications (3 one by one, a burst of 3, one hovered) (from Script Editor; allow its notifications as banners, and turn off
+# Posts real notifications (3 one by one, a burst of 3, one hovered, a flood of 20), and freezes
+# and restarts Notification Center (macOS relaunches it at once) (from Script Editor; allow its notifications as banners, and turn off
 # Do Not Disturb). Uses a throwaway TextEdit document (refuses to run if TextEdit is already open).
 # Needs Accessibility for the terminal (to find the banner). Restores preferences and the installed copy.
 #   Usage: scripts/notifications.sh [path/to/PixelFocus.app]   (default: build/PixelFocus.app)
@@ -75,6 +76,45 @@ for i in 1 2 3 burst hover; do
   if (( back >= 0 && back <= 400 )); then echo "  ✓ its spot black again"; PASS=$((PASS+1)); else echo "  ✗ its spot not black again within 400 ms"; FAIL=$((FAIL+1)); fi
   sleep 1
 done
+# How long the test copy takes to answer (it must never hang on Notification Center).
+answer_ms() { local t0; t0=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000'); "$B" status >/dev/null 2>&1
+  echo $(( $(perl -MTime::HiRes=time -e 'printf "%d", time*1000') - t0 )); }
+check_answers() {   # <name>: slowest of 5 status calls under 500 ms
+  local worst=0 t; for _ in 1 2 3 4 5; do t=$(answer_ms); (( t > worst )) && worst=$t; sleep 0.3; done
+  if (( worst < 500 )); then echo "  ✓ $1: answers in ≤ $worst ms"; PASS=$((PASS+1)); else echo "  ✗ $1: answered in $worst ms"; FAIL=$((FAIL+1)); fi
+}
+
+echo "  flood: 20 notifications at once"
+"$P" 200 900 flood >"$TMP/flood" &
+sleep 1; check_answers "during the flood"
+wait; read -r shown lit leak back held <"$TMP/flood"
+if (( leak <= 100 )); then echo "  ✓ rest of the screen stayed black"; PASS=$((PASS+1)); else echo "  ✗ rest of the screen lit for $leak ms"; FAIL=$((FAIL+1)); fi
+sleep 3
+
+echo "  Notification Center frozen with a banner up"
+NCPID=$(pgrep -x NotificationCenter | head -1)
+"$P" 200 900 >"$TMP/frozen" &
+sleep 0.7; kill -STOP "$NCPID"
+check_answers "while it's frozen"
+kill -CONT "$NCPID"; wait
+read -r shown lit leak back held <"$TMP/frozen"
+if (( leak <= 100 )); then echo "  ✓ rest of the screen stayed black"; PASS=$((PASS+1)); else echo "  ✗ rest of the screen lit for $leak ms"; FAIL=$((FAIL+1)); fi
+sleep 3
+
+echo "  Notification Center restarted"
+killall NotificationCenter 2>/dev/null
+for _ in $(seq 1 50); do NEW=$(pgrep -x NotificationCenter | head -1); [[ -n "$NEW" && "$NEW" != "$NCPID" ]] && break; sleep 0.2; done
+sleep 2
+for i in first second; do
+  read -r shown lit leak back held < <("$P" 200 900)
+  echo "  $i after the restart: banner at ${shown} ms, lit at ${lit} ms, rest unblacked ${leak} ms, dark again ${back} ms after"
+  limit=300; [[ $i == first ]] && limit=1600   # the first is found by polling, then it's watched again
+  if (( shown >= 0 && lit >= 0 && lit - shown <= limit && leak <= 100 && back >= 0 && back <= 400 )); then
+    echo "  ✓ $i banner handled"; PASS=$((PASS+1)); else echo "  ✗ $i banner"; FAIL=$((FAIL+1)); fi
+  sleep 1
+done
+check_answers "after the restart"
+
 [[ -n "$MOUSE" ]] && osascript -l JavaScript -e "ObjC.import('CoreGraphics'); var h=\$.CGDisplayPixelsHigh(\$.CGMainDisplayID()); \$.CGWarpMouseCursorPosition({x:${MOUSE% *}, y:h-${MOUSE#* }})" >/dev/null 2>&1
 echo "Passed $PASS, failed $FAIL"
 (( FAIL == 0 ))

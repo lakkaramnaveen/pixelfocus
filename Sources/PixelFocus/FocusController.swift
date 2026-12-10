@@ -134,9 +134,15 @@ final class FocusController {
         tracker.focusChanged(on: on)
         if on {
             installMouseMonitor()
-            watchFrontApp()
-            watchNotificationCenter()
+            // The black first: the window watchers only matter for what changes next, and setting
+            // them up talks to other apps (measured: 15–20 ms each the first time, ~1 ms after),
+            // which held back the first frame.
             invalidate()
+            CATransaction.flush()
+            DispatchQueue.main.async { [weak self] in
+                self?.watchFrontApp()
+                self?.watchNotificationCenter()
+            }
         } else {
             timer?.invalidate(); timer = nil
             removeMouseMonitor()
@@ -150,6 +156,16 @@ final class FocusController {
             appliedRects = []
         }
         onStateChange?()
+    }
+
+    /// Done once shortly after launch, so the first "on" of the day isn't the slow one: the black
+    /// panes are created (each is a window-server window: ~35–45 ms for a typical layout, cold)
+    /// and the window list and app bundle ids are read once.
+    func prewarm() {
+        guard !isEnabled else { return }
+        mask.prewarm()
+        _ = source.onScreenWindows()
+        _ = source.floatingWindows()
     }
 
     /// Follows the app in front (FrontApp has already taken it from the switch notification).

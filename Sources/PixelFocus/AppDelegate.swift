@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu = StatusMenu(app: self)
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }
+        // Once launch has settled, out of the way of anything restored at launch.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.focus.prewarm() }
         wireFocusTracker()
         // Deep Focus: a blocked app's picture-in-picture video must not stay lit. System PiP
         // (PIPAgent) can't be traced to its app, so it's dark during a session.

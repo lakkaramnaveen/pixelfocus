@@ -153,10 +153,12 @@ doc; TE=$(pgrep -x TextEdit); kill -STOP "$TE"; "$H" drag $TITLE_X $TITLE_Y 1; l
 alive "after dragging a frozen window"; kill -CONT "$TE"; sleep 1; lit "thawed"
 
 echo "13. Clicks on the black"
-# Bottom-right of the main display: black, away from the document at {400, 200}.
-read -r _ _ SW SH <<<"$(osascript -e 'tell application "Finder" to get bounds of window of desktop' | tr -d ',')"
-BX=$((SW - 150)); BY=$((SH - 150))
-doc; "$H" click $BX $BY 1; sleep 0.5
+# A black spot away from the document at {400, 200}, and from anything lit on purpose (a
+# picture-in-picture video in the corner would rightly take the click).
+doc; sleep 0.3
+read -r BX BY <<<"$("$H" blackspot)"
+[[ "$BX" == none ]] && { bad "no black spot to click"; BX=0; BY=0; }
+"$H" click $BX $BY 1; sleep 0.5
 FR=$(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')
 [[ "$FR" == TextEdit ]] && ok "a click on black leaves the app in front" || bad "a click on black brought $FR to the front"
 lit "after a click on black"
