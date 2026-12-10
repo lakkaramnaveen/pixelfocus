@@ -89,12 +89,17 @@ final class FocusController {
             // and these reports come later, from the app (measured: 71 extra refreshes on top of
             // 203 in a 2 s drag). The refreshes after the burst settles still run.
             if moved, self.now - self.lastDragRefresh < Self.dragFollowsMouse { return }
+            // The app just announced a change: read the window list anew rather than the one from
+            // a few ms ago (still in the old order). Only here: forcing a fresh read on every
+            // refresh (drags, timer ticks) cost ~35 % more CPU while dragging, for nothing visible.
+            SystemWindowSource.invalidateSnapshot()
             self.refresh()
             self.pullNextTick()
         }
         notificationEvents.onChange = { [weak self] _ in
             NotificationBannerLocator.invalidate()
             guard let self, self.isActive else { return }
+            SystemWindowSource.invalidateSnapshot()
             self.lastChange = self.now
             self.refresh()
             self.pullNextTick()

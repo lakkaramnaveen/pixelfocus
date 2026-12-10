@@ -146,10 +146,12 @@ final class WindowEventWatcher {
 
     deinit { stop() }
 
-    /// The window server can still report the old window order for 10–20 ms after the app
-    /// announces the change (measured with ⌘`), so the first refresh may see nothing new: look
-    /// again a few times after the last event of a burst.
-    static let settleDelays: [TimeInterval] = [0.025, 0.06, 0.12]
+    /// The window server can still report the old window order just after the app announces the
+    /// change, so the first refresh may see nothing new: look again a few times after the last
+    /// event of a burst. Early first: measured with ⌘` in TextEdit, the new order shows ~4 ms after
+    /// the announcement, and with 25 ms as the first look the black moved ~28 ms after it; with
+    /// 6 and 12 ms, ~10. (Each look is one window-server query, ~0.5 ms.)
+    static let settleDelays: [TimeInterval] = [0.006, 0.012, 0.025, 0.06, 0.12]
     private var settleTimers: [Timer] = []
 
     private var burstMoved = false

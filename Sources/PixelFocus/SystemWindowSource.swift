@@ -15,6 +15,13 @@ struct SystemWindowSource: WindowSource {
     private static let lock = NSLock()
     private static var cached: (time: TimeInterval, snapshot: WindowSnapshot)?
 
+    /// For a refresh right after a window event: the 20 ms reuse alone handed the quick re-checks
+    /// (6 and 12 ms after the event) the list read at the event, in the old order, so the black
+    /// only moved at the 25 ms look.
+    static func invalidateSnapshot() {
+        lock.lock(); cached = nil; lock.unlock()
+    }
+
     static func snapshot() -> WindowSnapshot {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
