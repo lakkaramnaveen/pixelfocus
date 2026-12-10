@@ -26,6 +26,16 @@ final class WindowEventWatcher {
     private var lastFired: TimeInterval = 0
     private var trailing: Timer?
 
+    /// Also watched at the app level, beyond `notifications` (Notification Center reports a
+    /// banner's changes and departure this way, not as window moves).
+    private let extraNotifications: [String]
+
+    init(extraNotifications: [String] = []) {
+        self.extraNotifications = extraNotifications
+    }
+
+    private var watched: [String] { Self.notifications + extraNotifications }
+
     private static let notifications = [
         kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification, kAXWindowCreatedNotification,
         kAXWindowMovedNotification, kAXWindowResizedNotification,
@@ -80,7 +90,7 @@ final class WindowEventWatcher {
         AXUIElementSetMessagingTimeout(app, 0.1)   // a hung app must not stall us
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         var added = 0
-        for n in Self.notifications {
+        for n in watched {
             let r = AXObserverAddNotification(obs, app, n as CFString, refcon)
             if r == .success { added += 1 }
             // Not answering: every further call would wait out the timeout too (measured: 7 ×
@@ -126,7 +136,7 @@ final class WindowEventWatcher {
         settleTimers = []
         burstMoved = false
         if let obs = observer, let app = appElement {
-            for n in Self.notifications { AXObserverRemoveNotification(obs, app, n as CFString) }
+            for n in watched { AXObserverRemoveNotification(obs, app, n as CFString) }
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
         }
         observer = nil

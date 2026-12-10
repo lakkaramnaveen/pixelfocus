@@ -27,6 +27,11 @@ public struct WindowSnapshot: Equatable {
     public var floating: [WindowInfo] = []
     /// Dialogs of background system helpers (Wi-Fi sign-in, password prompts…).
     public var systemDialogs: [WindowInfo] = []
+    /// Floating windows that cover a whole display: transparent overlays (Notification Center
+    /// shows banners in one; screen-sharing borders, window-snapping previews). Lighting one as a
+    /// pop-up would light the whole display, so they aren't in `floating`; what's shown in
+    /// Notification Center's is looked up separately.
+    public var overlays: [WindowInfo] = []
 
     public init() {}
 
@@ -51,7 +56,7 @@ public struct WindowSnapshot: Equatable {
             guard big else { continue }
             let bundle = bundleID(w.pid)
             if w.layer > 0, w.pid != selfPID, let b = bundle, !SystemDialogs.floatingExcluded.contains(b) {
-                s.floating.append(w.info)
+                if coversDisplay(w.frame, screens: screens) { s.overlays.append(w.info) } else { s.floating.append(w.info) }
             }
             if let b = bundle, SystemDialogs.bundleIDs.contains(b) {
                 s.systemDialogs.append(w.info)
@@ -61,5 +66,15 @@ public struct WindowSnapshot: Equatable {
         s.floating = WindowSelector.visible(s.floating, screens: screens)
         s.systemDialogs = WindowSelector.visible(s.systemDialogs, screens: screens)
         return s
+    }
+
+    /// Covers at least this much of a display: an overlay, not a pop-up.
+    public static let overlayCoverage: CGFloat = 0.9
+
+    static func coversDisplay(_ r: CGRect, screens: [CGRect]) -> Bool {
+        screens.contains { s in
+            let i = s.intersection(r)
+            return !i.isNull && i.width * i.height >= overlayCoverage * s.width * s.height
+        }
     }
 }

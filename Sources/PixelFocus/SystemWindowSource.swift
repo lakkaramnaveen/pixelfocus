@@ -51,7 +51,11 @@ struct SystemWindowSource: WindowSource {
 
     func onScreenWindows() -> [WindowInfo] { Self.snapshot().normal }
     func pictureInPictureWindows() -> [WindowInfo] { Self.snapshot().pictureInPicture }
-    func floatingWindows() -> [WindowInfo] { Self.snapshot().floating }
+    func floatingWindows() -> [WindowInfo] {
+        let s = Self.snapshot()
+        // Notification banners are lit where they are, not their full-screen overlay.
+        return s.overlays.isEmpty ? s.floating : s.floating + NotificationBannerLocator.windows(in: s.overlays)
+    }
     func systemDialogWindows() -> [WindowInfo] { Self.snapshot().systemDialogs }
 
     /// Asked only after a click on the front app's picture-in-picture window, at up to 30 Hz, so the

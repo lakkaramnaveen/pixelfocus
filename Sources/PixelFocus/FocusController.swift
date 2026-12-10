@@ -42,6 +42,10 @@ final class FocusController {
     private let dock = DockRevealer()
     /// The front app's window events (focus, move, resize…), for an instant refresh.
     private let windowEvents = WindowEventWatcher()
+    /// Notification Center's: a banner appearing, changing or leaving is lit (or not) at once,
+    /// instead of at the next poll, up to seconds later, hidden under the black until then.
+    private let notificationEvents = WindowEventWatcher(extraNotifications: [
+        kAXUIElementDestroyedNotification, kAXLayoutChangedNotification])
     /// The Dock's area while the pointer is on it (lit on top of the mode's own areas).
     private var dockArea: CGRect?
     /// Last mouse drag (moving or resizing a window): the hole must stick to it, not slide.
@@ -88,6 +92,13 @@ final class FocusController {
             self.refresh()
             self.pullNextTick()
         }
+        notificationEvents.onChange = { [weak self] _ in
+            NotificationBannerLocator.invalidate()
+            guard let self, self.isActive else { return }
+            self.lastChange = self.now
+            self.refresh()
+            self.pullNextTick()
+        }
         let ws = NSWorkspace.shared.notificationCenter
         let nc = NotificationCenter.default
         func on(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping () -> Void) {
@@ -124,11 +135,13 @@ final class FocusController {
         if on {
             installMouseMonitor()
             watchFrontApp()
+            watchNotificationCenter()
             invalidate()
         } else {
             timer?.invalidate(); timer = nil
             removeMouseMonitor()
             windowEvents.stop()
+            notificationEvents.stop()
             dock.remove()
             if animates { mask.fadeOut() } else { mask.hide() }
             mode = .follow
@@ -143,6 +156,15 @@ final class FocusController {
     private func watchFrontApp() {
         guard isEnabled else { return }
         windowEvents.watch(FrontApp.currentPID)
+    }
+
+    /// Notification Center runs as long as you're logged in; if it's restarted, the first banner
+    /// from the new one is found by polling, and `refresh` follows it from then on.
+    private func watchNotificationCenter(seen pid: pid_t? = nil) {
+        guard isEnabled else { return }
+        let pid = pid ?? NSRunningApplication.runningApplications(withBundleIdentifier: NotificationBanners.bundleID)
+            .first?.processIdentifier
+        notificationEvents.watch(pid)
     }
 
     /// Whether changes may be animated: the setting is on and Reduce Motion is off.
@@ -251,6 +273,10 @@ final class FocusController {
         // `previous` is the mode's own area: a picture-in-picture window must never become it.
         let result = resolver.resolve(mode: mode, source: source, previous: modeHole)
         modeHole = result.hole
+        // Notification Center was restarted: its first banner was found by polling; watch the new one.
+        if let p = NotificationBannerLocator.lastOverlayPID, p != notificationEvents.pid {
+            watchNotificationCenter(seen: p)
+        }
 
         let modeChanged = result.mode != mode
         mode = result.mode

@@ -1,0 +1,93 @@
+import XCTest
+@testable import PixelFocusCore
+
+/// A notification banner used to light the whole screen while it was up: Notification Center
+/// shows banners in a transparent full-screen window (layer 21), which was lit like a pop-up.
+final class NotificationBannerTests: XCTestCase {
+    let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    let bundles: [Int32: String] = [10: "com.google.Chrome", 50: NotificationBanners.bundleID, 60: "com.example.overlay"]
+
+    func classify(_ raw: [RawWindow], screens: [CGRect]? = nil) -> WindowSnapshot {
+        WindowSnapshot.classify(raw, screens: screens ?? [screen], selfPID: 1, maskLayer: 26, bundleID: { self.bundles[$0] })
+    }
+
+    /// Measured: Notification Center's banner window, layer 21, the whole 1728×1117 display.
+    func testFullScreenOverlaysAreNotPopUps() {
+        let nc = RawWindow(id: 9, pid: 50, layer: 21, alpha: 1, frame: screen)
+        let border = RawWindow(id: 8, pid: 60, layer: 3, alpha: 1, frame: screen.insetBy(dx: 10, dy: 10))  // screen-share frame
+        let bubble = RawWindow(id: 2, pid: 10, layer: 3, alpha: 1, frame: CGRect(x: 100, y: 500, width: 548, height: 108))
+        let s = classify([nc, border, bubble])
+        XCTAssertEqual(s.floating.map(\.id), [2], "real pop-ups stay lit")
+        XCTAssertEqual(s.overlays.map(\.id), [9, 8])
+    }
+
+    func testOverlayOnASecondDisplay() {
+        let second = CGRect(x: 1728, y: 0, width: 2560, height: 1440)
+        let nc = RawWindow(id: 9, pid: 50, layer: 21, alpha: 1, frame: second)
+        // Large on the big display, but not most of it: a pop-up.
+        let panel = RawWindow(id: 3, pid: 10, layer: 3, alpha: 1, frame: CGRect(x: 1728, y: 0, width: 1728, height: 1117))
+        let s = classify([nc, panel], screens: [screen, second])
+        XCTAssertEqual(s.overlays.map(\.id), [9])
+        XCTAssertEqual(s.floating.map(\.id), [3])
+    }
+
+    /// The tree measured during a banner (accessibility coordinates).
+    let measured = [NotificationBanners.Node(subrole: "AXSystemDialog", frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), children: [
+        .init(subrole: "AXHostingView", frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), children: [
+            .init(subrole: nil, frame: CGRect(x: 976, y: 0, width: 752, height: 1097), children: [
+                .init(subrole: nil, frame: CGRect(x: 976, y: 0, width: 752, height: 1097), children: [
+                    .init(subrole: "AXNotificationCenterBanner", frame: CGRect(x: 1368, y: 49, width: 344, height: 58), children: [
+                        .init(subrole: nil, frame: CGRect(x: 1426, y: 61, width: 59, height: 16)),
+                    ]),
+                ]),
+                .init(subrole: nil, frame: CGRect(x: 864, y: 558, width: 0, height: 0)),
+            ]),
+        ]),
+    ]),
+    // A desktop widget (no notification subrole).
+    .init(subrole: "AXUnknown", frame: CGRect(x: 8, y: 41, width: 180, height: 180), children: [
+        .init(subrole: nil, frame: CGRect(x: 16, y: 49, width: 164, height: 164)),
+    ])]
+
+    func testFindsTheBannerOnly() {
+        XCTAssertEqual(NotificationBanners.frames(in: measured), [CGRect(x: 1368, y: 49, width: 344, height: 58)])
+        // In AppKit coordinates: top-right, under the menu bar.
+        XCTAssertEqual(NotificationBanners.toAppKit(CGRect(x: 1368, y: 49, width: 344, height: 58), primaryHeight: 1117),
+                       CGRect(x: 1368, y: 1010, width: 344, height: 58))
+    }
+
+    func testStackedBannersAndNothingShown() {
+        let b1 = NotificationBanners.Node(subrole: "AXNotificationCenterBanner", frame: CGRect(x: 1368, y: 49, width: 344, height: 58))
+        let b2 = NotificationBanners.Node(subrole: "AXNotificationCenterAlert", frame: CGRect(x: 1368, y: 115, width: 344, height: 80))
+        let tiny = NotificationBanners.Node(subrole: "AXNotificationCenterBanner", frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        let w = NotificationBanners.Node(subrole: "AXSystemDialog", frame: screen, children: [.init(subrole: nil, frame: screen, children: [b1, b2, tiny])])
+        XCTAssertEqual(NotificationBanners.frames(in: [w]).count, 2)
+        // Animating in or out, before or after the banner element exists: nothing (not the screen).
+        let empty = NotificationBanners.Node(subrole: "AXSystemDialog", frame: screen, children: [.init(subrole: nil, frame: screen)])
+        XCTAssertEqual(NotificationBanners.frames(in: [empty]), [])
+    }
+
+    func testFallbackIsTheTopRightCorner() {
+        let r = NotificationBanners.fallback(on: screen)
+        XCTAssertEqual(r.maxX, screen.maxX)
+        XCTAssertEqual(r.maxY, screen.maxY - 33)
+        XCTAssertTrue(r.contains(NotificationBanners.toAppKit(CGRect(x: 1368, y: 49, width: 344, height: 58), primaryHeight: 1117)),
+                      "covers where the measured banner was")
+    }
+
+    /// End to end: during a banner the focused window and the banner are lit, the rest stays dark.
+    func testBannerIsLitNotTheScreen() {
+        let src = FakeSource()
+        let page = WindowInfo(id: 1, pid: 10, frame: CGRect(x: 100, y: 100, width: 800, height: 600))
+        src.windows = [page]
+        src.frontmostPID = 10
+        let snap = classify([RawWindow(id: 9, pid: 50, layer: 21, alpha: 1, frame: screen)])
+        let banner = WindowInfo(id: 9, pid: 50, frame: CGRect(x: 1368, y: 1010, width: 344, height: 58))
+        src.floating = snap.floating + [banner]
+        let r = HoleResolver(selfPID: 1).resolve(mode: .follow, source: src, previous: nil)
+        XCTAssertEqual(r.holes.map(\.rect), [page.frame, banner.frame])
+        // In Deep Focus only allowed apps' pop-ups stay lit: banners stay hidden.
+        let deep = HoleResolver(selfPID: 1, allowsPictureInPicture: { $0.pid == 10 }).resolve(mode: .follow, source: src, previous: nil)
+        XCTAssertEqual(deep.holes.map(\.rect), [page.frame])
+    }
+}
