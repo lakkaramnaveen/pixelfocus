@@ -50,9 +50,9 @@ final class WindowEventWatcher {
 
     /// Watches `pid`'s windows (nil, our own app or no Accessibility access: watches nothing).
     func watch(_ pid: pid_t?) {
-        // Already watching it, or still retrying it. (Asked again after the retries ran out, e.g.
-        // switching back to an app that was busy: one more round.)
-        if pid == wanted, self.pid != nil || retry != nil { return }
+        // Already watching it, registering it, or still retrying it. (Asked again after the
+        // retries ran out, e.g. switching back to an app that was busy: one more round.)
+        if pid == wanted, self.pid != nil || retry != nil || registering { return }
         stop()
         wanted = pid
         attempts = 0
@@ -60,75 +60,101 @@ final class WindowEventWatcher {
     }
 
     private var attempts = 0
+    /// Registering talks to the app (one round trip per notification and per window, each up to
+    /// 0.1 s if it's slow): off the main thread, or an app slow to come forward (Finder at the end
+    /// of Show Desktop, measured: ~0.3 s) froze the black meanwhile. One queue, in order.
+    private static let queue = DispatchQueue(label: "PixelFocus.WindowEventWatcher", qos: .userInitiated)
+    /// Bumped by every `attach` and `stop`: a registration that finishes for an older one is undone.
+    private var generation = 0
+    private var registering = false
 
     private func attach() {
         retry?.invalidate(); retry = nil
         guard let pid = wanted, pid != getpid(), AXIsProcessTrusted() else { return }
         attempts += 1
-        if !register(pid), attempts <= Self.retryDelays.count {
-            let t = Timer(timeInterval: Self.retryDelays[attempts - 1], repeats: false) { [weak self] _ in
-                guard let self, self.wanted == pid, self.pid == nil else { return }
-                self.attach()
+        generation += 1
+        let gen = generation, names = watched
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        registering = true
+        Self.queue.async {
+            let result = Self.register(pid, names: names, refcon: refcon)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, gen == self.generation, self.wanted == pid else {
+                    if let r = result { Self.queue.async { Self.unregister(r.observer, r.app, names: names) } }
+                    return
+                }
+                self.registering = false
+                guard let (obs, app) = result else {
+                    if self.attempts <= Self.retryDelays.count {
+                        let t = Timer(timeInterval: Self.retryDelays[self.attempts - 1], repeats: false) { [weak self] _ in
+                            guard let self, self.wanted == pid, self.pid == nil else { return }
+                            self.attach()
+                        }
+                        RunLoop.main.add(t, forMode: .common)
+                        self.retry = t
+                    }
+                    return
+                }
+                CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
+                self.observer = obs
+                self.appElement = app
+                self.pid = pid
+                // Each window, for its closing (asking for the windows waits on the app too).
+                Self.queue.async {
+                    var windows: CFTypeRef?
+                    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows) == .success else { return }
+                    for w in windows as? [AXUIElement] ?? [] where !Self.watchClosing(w, observer: obs, refcon: refcon) { break }
+                }
             }
-            RunLoop.main.add(t, forMode: .common)
-            retry = t
         }
     }
 
-    /// Sets up the observer; false if the app isn't ready or isn't answering.
-    private func register(_ pid: pid_t) -> Bool {
+    /// Sets up an observer (on `queue`); nil if the app isn't ready or isn't answering.
+    private static func register(_ pid: pid_t, names: [String], refcon: UnsafeMutableRawPointer) -> (observer: AXObserver, app: AXUIElement)? {
         var obs: AXObserver?
-        let callback: AXObserverCallback = { _, element, name, refcon in
+        let callback: AXObserverCallback = { observer, element, name, refcon in
             guard let refcon else { return }
             let watcher = Unmanaged<WindowEventWatcher>.fromOpaque(refcon).takeUnretainedValue()
-            if name as String == kAXWindowCreatedNotification { watcher.watchClosing(element) }
+            if name as String == kAXWindowCreatedNotification {
+                WindowEventWatcher.queue.async { WindowEventWatcher.watchClosing(element, observer: observer, refcon: refcon) }
+            }
             let moved = [kAXWindowMovedNotification, kAXWindowResizedNotification].contains(name as String)
             watcher.fire(moved: moved)
         }
-        guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return false }
+        guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.1)   // a hung app must not stall us
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
         var added = 0
-        for n in watched {
+        for n in names {
             let r = AXObserverAddNotification(obs, app, n as CFString, refcon)
             if r == .success { added += 1 }
             // Not answering: every further call would wait out the timeout too (measured: 7 ×
-            // 0.1 s blocking us on each switch to a paused app). Give up; a retry may find it back.
-            if r == .cannotComplete { return false }
+            // 0.1 s on each switch to a paused app). Give up; a retry may find it back.
+            if r == .cannotComplete { unregister(obs, app, names: names); return nil }
         }
-        guard added > 0 else { return false }   // not accessible (or not ready yet): polling it is
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
-        observer = obs
-        appElement = app
-        self.pid = pid
-        // Asking for the windows waits on the app (Chrome with many windows: several ms), so
-        // after the current refresh rather than inside it.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.pid == pid else { return }
-            var windows: CFTypeRef?
-            if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows) == .success {
-                for w in windows as? [AXUIElement] ?? [] where !self.watchClosing(w) { break }
-            }
-        }
-        return true
+        guard added > 0 else { return nil }   // not accessible (or not ready yet): polling it is
+        return (obs, app)
+    }
+
+    private static func unregister(_ obs: AXObserver, _ app: AXUIElement, names: [String]) {
+        for n in names { AXObserverRemoveNotification(obs, app, n as CFString) }
     }
 
     /// Closing a window is only reported per window (and closing the app's last one changes no
     /// focus), so each window is registered: when it opens, or when watching starts. A closed
-    /// window's registration goes with it.
+    /// window's registration goes with it. On `queue`.
     /// False if the app stopped answering (no use trying its other windows).
     @discardableResult
-    private func watchClosing(_ window: AXUIElement) -> Bool {
-        guard let observer else { return false }
+    private static func watchClosing(_ window: AXUIElement, observer: AXObserver, refcon: UnsafeMutableRawPointer) -> Bool {
         // The timeout is per element: a window would otherwise wait the process-wide 0.5 s
         // (VideoLocator) on an app that hangs just after opening it.
         AXUIElementSetMessagingTimeout(window, 0.1)
-        return AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString,
-                                         Unmanaged.passUnretained(self).toOpaque()) != .cannotComplete
+        return AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString, refcon) != .cannotComplete
     }
 
     func stop() {
+        generation += 1   // a registration still under way is undone when it finishes
+        registering = false
         retry?.invalidate(); retry = nil
         wanted = nil
         trailing?.invalidate(); trailing = nil
@@ -136,8 +162,10 @@ final class WindowEventWatcher {
         settleTimers = []
         burstMoved = false
         if let obs = observer, let app = appElement {
-            for n in watched { AXObserverRemoveNotification(obs, app, n as CFString) }
+            // No more callbacks from here on; telling the app (a round trip each) can come later.
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
+            let names = watched
+            Self.queue.async { Self.unregister(obs, app, names: names) }
         }
         observer = nil
         appElement = nil

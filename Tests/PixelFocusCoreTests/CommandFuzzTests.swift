@@ -21,13 +21,27 @@ final class CommandFuzzTests: XCTestCase {
         XCTAssertEqual(Command(arguments: [c.wireValue]), c, "\(input) → \(c.wireValue)", file: file, line: line)
     }
 
+    /// Seeded (SplitMix64), so a failure can be rerun: the seed is in the failure message.
+    struct Seeded: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
     func testRandomArgumentsAndLinks() {
-        var g = SystemRandomNumberGenerator()
+        let seed = UInt64.random(in: 0...UInt64.max)
+        var g = Seeded(state: seed)
+        XCTContext.runActivity(named: "seed \(seed)") { _ in }
         for _ in 0..<50_000 {
             let args = (0..<Int.random(in: 0...4, using: &g)).map { _ in randomString(&g) }
-            if let c = Command(arguments: args) { check(c, args.description) }
+            if let c = Command(arguments: args) { check(c, "\(args) (seed \(seed))") }
             let s = "pixelfocus:" + (Bool.random(using: &g) ? "//" : "") + randomString(&g)
-            if let url = URL(string: s), let c = Command(url: url) { check(c, s) }
+            if let url = URL(string: s), let c = Command(url: url) { check(c, "\(s) (seed \(seed))") }
         }
     }
 }

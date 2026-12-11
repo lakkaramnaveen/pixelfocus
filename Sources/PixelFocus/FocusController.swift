@@ -62,6 +62,7 @@ final class FocusController {
     static let overviewCheckInterval: TimeInterval = 0.1
     private var overviewTimer: Timer?
     private var returningFromOverview = false
+    private var dockEventGeneration = 0
     private var overviewGoneSince: TimeInterval?
     /// The Dock's area while the pointer is on it (lit on top of the mode's own areas).
     private var dockArea: CGRect?
@@ -116,10 +117,14 @@ final class FocusController {
         dockEvents.onChange = { [weak self] _ in
             guard let self, self.isActive else { return }
             // The Dock announces an overview before its window is up (up to ~0.3 s later), and as
-            // it closes: look again until it shows (or is gone).
+            // it closes: look again until it shows (or is gone). It also announces each step
+            // through the ⌘Tab switcher: a newer announcement replaces the pending looks, so four
+            // Tabs make one series, not four.
+            self.dockEventGeneration &+= 1
+            let generation = self.dockEventGeneration
             for d in [0] + Self.overviewSettleDelays {
                 DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
-                    guard let self, self.isActive else { return }
+                    guard let self, self.isActive, d == 0 || generation == self.dockEventGeneration else { return }
                     SystemWindowSource.invalidateSnapshot()
                     self.refresh()
                 }
