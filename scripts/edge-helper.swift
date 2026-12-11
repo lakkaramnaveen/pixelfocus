@@ -4,6 +4,9 @@
 //   click <x> <y> [count]   click (count 2: double-click), put the pointer back
 //   activate <app>...       activate each app in turn; with STORM=<n>: n random switches 40 ms apart, ending on the first
 //   cmdtab                  ⌘Tab with Command really held (reaches even a frozen app)
+//   key <code> [flags]      press a key; flags: any of c (⌘) t (⌃) o (⌥) s (⇧) a (arrow key: the
+//                           function and keypad flags, without which a shortcut like ⌃← is ignored)
+//   panes                   PixelFocus's visible black panes, one line (to spot any change)
 //   blackspot               "x y" of a point that's black: under PixelFocus's mask, and under no
 //                           floating window (a picture-in-picture video there is lit on purpose)
 // Coordinates are the window server's (top-left origin).
@@ -28,8 +31,28 @@ case "check":
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     let layer = { (w: [String: Any]) in w["kCGWindowLayer"] as? Int ?? -1 }
     let panes = list.filter { ($0["kCGWindowOwnerName"] as? String) == "PixelFocus" && layer($0) == 26 }.map(rect)
-    guard let win = list.first(where: { ($0["kCGWindowOwnerPID"] as? Int32) == front.processIdentifier && layer($0) == 0
-                                        && rect($0).width > 100 && rect($0).height > 100 }) else {
+    // The window you're in: Accessibility's focused window (not just the topmost: macOS's
+    // text-input bubble sits in a clear window over the document), else the topmost.
+    let candidates = list.filter { ($0["kCGWindowOwnerPID"] as? Int32) == front.processIdentifier && layer($0) == 0
+                                   && rect($0).width > 100 && rect($0).height > 100 }
+    var focusedFrame: CGRect?
+    let axApp = AXUIElementCreateApplication(front.processIdentifier)
+    var axWin: CFTypeRef?, axPos: CFTypeRef?, axSize: CFTypeRef?
+    if AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &axWin) == .success, let axWin,
+       AXUIElementCopyAttributeValue(axWin as! AXUIElement, kAXPositionAttribute as CFString, &axPos) == .success,
+       AXUIElementCopyAttributeValue(axWin as! AXUIElement, kAXSizeAttribute as CFString, &axSize) == .success {
+        var p = CGPoint.zero, sz = CGSize.zero
+        AXValueGetValue(axPos as! AXValue, .cgPoint, &p); AXValueGetValue(axSize as! AXValue, .cgSize, &sz)
+        focusedFrame = CGRect(origin: p, size: sz)
+    }
+    let focusedWin = focusedFrame.flatMap { ff in candidates.first { abs(rect($0).minX - ff.minX) < 2 && abs(rect($0).minY - ff.minY) < 2
+                                                                   && abs(rect($0).width - ff.width) < 2 && abs(rect($0).height - ff.height) < 2 } }
+    // No answer (the app is frozen): the larger window under a smaller one partly over it (the
+    // input bubble's), which in these tests is the document.
+    let fallback = candidates.first.map { top in
+        candidates.dropFirst().first { w in rect(w).width * rect(w).height > rect(top).width * rect(top).height
+                                       && rect(w).intersects(rect(top)) && !rect(w).contains(rect(top)) } ?? top }
+    guard let win = focusedWin ?? (focusedFrame == nil ? fallback : candidates.first) else {
         print("NOWIN \(front.localizedName ?? "?")"); exit(0)
     }
     let f = rect(win)
@@ -38,7 +61,8 @@ case "check":
     let inner = f.insetBy(dx: 26, dy: 26)
     if let o = panes.map({ $0.intersection(inner) }).filter({ !$0.isNull }).max(by: { $0.width * $0.height < $1.width * $1.height }),
        o.width * o.height > 4 {
-        print("COVERED \(name): black \(Int(o.width))x\(Int(o.height)) at \(Int(o.minX)),\(Int(o.minY))"); exit(0)
+        let own = candidates.map { w -> String in let r = rect(w); return "\(w["kCGWindowNumber"] ?? 0)@\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height)) a\(w["kCGWindowAlpha"] ?? 1)" }
+        print("COVERED \(name): black \(Int(o.width))x\(Int(o.height)) at \(Int(o.minX)),\(Int(o.minY)) [app's windows: \(own.joined(separator: "; "))]"); exit(0)
     }
     let primary = NSScreen.screens.first?.frame.height ?? 0
     let screens = NSScreen.screens.map { s in CGRect(x: s.frame.minX, y: primary - s.frame.maxY, width: s.frame.width, height: s.frame.height) }
@@ -95,6 +119,26 @@ case "cmdtab":
     key(55, true, .maskCommand); usleep(50_000)                                  // ⌘ down
     key(48, true, .maskCommand); usleep(30_000); key(48, false, .maskCommand)  // Tab
     usleep(50_000); key(55, false, []); usleep(50_000)                          // ⌘ up
+
+case "key":
+    guard args.count >= 2, let code = UInt16(args[1]) else { exit(2) }
+    var f: CGEventFlags = []
+    for ch in args.count > 2 ? args[2] : "" {
+        switch ch {
+        case "c": f.insert(.maskCommand); case "t": f.insert(.maskControl); case "o": f.insert(.maskAlternate)
+        case "s": f.insert(.maskShift); case "a": f.formUnion([.maskSecondaryFn, .maskNumericPad]); default: break
+        }
+    }
+    for down in [true, false] {
+        let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)!
+        e.flags = f; e.post(tap: .cghidEventTap); usleep(30_000)
+    }
+
+case "panes":
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    print(list.filter { ($0["kCGWindowOwnerName"] as? String) == "PixelFocus" && ($0["kCGWindowLayer"] as? Int) == 26
+                        && ($0["kCGWindowAlpha"] as? Double ?? 1) > 0.5 }
+        .map { let r = rect($0); return "\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))" }.sorted().joined(separator: " "))
 
 case "blackspot":
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []

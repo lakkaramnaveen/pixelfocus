@@ -30,8 +30,14 @@ public protocol WindowSource {
     func systemDialogWindows() -> [WindowInfo]
     /// Frame of `pid`'s focused window (keyboard focus within the app), when known.
     func focusedWindowFrame(of pid: Int32) -> CGRect?
+    /// The same, cached only while the app's window stack is unchanged (`stack`, see `WindowSelector.mainWindow`).
+    func focusedWindowFrame(of pid: Int32, stack: Int) -> CGRect?
+    /// That answer matched none of the app's windows (it was from a moment ago): drop it, ask again soon.
+    func focusedWindowFrameMismatched()
     /// Where the click that brought the front app forward landed; nil if it came from the keyboard.
     var activationClick: CGPoint? { get }
+    /// Mission Control, App Exposé or Show Desktop is showing (see `WindowSnapshot.systemOverview`).
+    var systemOverviewShown: Bool { get }
 }
 
 extension WindowSource {
@@ -39,7 +45,10 @@ extension WindowSource {
     public func floatingWindows() -> [WindowInfo] { [] }
     public func systemDialogWindows() -> [WindowInfo] { [] }
     public func focusedWindowFrame(of pid: Int32) -> CGRect? { nil }
+    public func focusedWindowFrame(of pid: Int32, stack: Int) -> CGRect? { focusedWindowFrame(of: pid) }
+    public func focusedWindowFrameMismatched() {}
     public var activationClick: CGPoint? { nil }
+    public var systemOverviewShown: Bool { false }
 }
 
 /// Background system helpers whose windows are dialogs that need you (and are always lit, even
@@ -191,23 +200,65 @@ public enum WindowSelector {
         guard let idx = windows.firstIndex(where: { $0.id == main.id }) else { return [] }
         return windows[..<idx].filter { w in
             w.pid == main.pid && !isStrip(w.frame) && !main.frame.contains(w.frame)
+                // Main-sized and partly over it: only when `main` came from the focused window (see
+                // `mainWindow`), i.e. the text-input bubble's clear window, not a pop-up.
+                && !(isMainSized(w.frame) && overlapsLarger(w, main))
         }
     }
 
     /// The app's main window: the topmost main-sized window that isn't a popup of a window
     /// below it, plus its attached popups. Falls back to the topmost non-strip window when the
     /// app only shows small ones.
-    public static func mainWindow(of pid: Int32, in windows: [WindowInfo]) -> WindowInfo? {
+    ///
+    /// `focused`, given a key for the app's window stack (ids and frames), answers the app's focused window (from
+    /// Accessibility). It's asked only when the topmost candidate is smaller than, and partly over,
+    /// another of the app's windows: macOS's text-input bubble by the cursor sits in a mostly clear
+    /// 280×168 window like that (measured, macOS 27), which was lit instead of the document.
+    public static func mainWindow(of pid: Int32, in windows: [WindowInfo],
+                                  focused: ((Int) -> CGRect?)? = nil, mismatched: (() -> Void)? = nil) -> WindowInfo? {
         let own = windows.filter { $0.pid == pid }
         let mains = own.filter { isMainSized($0.frame) }
         guard var main = mains.first else {
             return own.first { !isStrip($0.frame) }
         }
+        // Unsure which: the app couldn't say (frozen or busy before it ever answered), or its
+        // answer was from a moment ago. Then the larger window is lit too, so whichever you're in
+        // isn't blacked out.
+        var unsureOf: WindowInfo?
+        if let focused, let under = mains.dropFirst().first(where: { overlapsLarger(main, $0) }) {
+            let f = focused(stackKey(mains))
+            if let f, Geometry.isSameFrame(f, main.frame) {
+                // the top one it is
+            } else if let f, let match = mains.dropFirst().first(where: { Geometry.isSameFrame($0.frame, f) }) {
+                main = match
+            } else {
+                if f != nil { mismatched?() }   // an answer from a moment ago (mid-drag): not to be kept
+                unsureOf = under
+            }
+        }
         // A popup can sit on a popup (a dialog over a sign-in window): walk down to the real window.
         while let parent = mains.drop(while: { $0.id != main.id }).dropFirst().first(where: { isContainedPopup(main, of: $0) }) {
             main = parent
         }
-        return WindowInfo(id: main.id, pid: pid, frame: attachedFrame(of: main, in: windows))
+        let frame = attachedFrame(of: main, in: windows)
+        return WindowInfo(id: main.id, pid: pid, frame: unsureOf.map { frame.union($0.frame) } ?? frame)
+    }
+
+    /// Changes whenever a window of the stack opens, closes, moves, resizes or is reordered: an
+    /// answer cached under it is never stale.
+    static func stackKey(_ windows: [WindowInfo]) -> Int {
+        var h = Hasher()
+        for w in windows {
+            h.combine(w.id)
+            for v in [w.frame.minX, w.frame.minY, w.frame.width, w.frame.height] { h.combine(v) }
+        }
+        return h.finalize()
+    }
+
+    /// `top` is smaller than `below` and partly over it (not a pop-up inside it).
+    static func overlapsLarger(_ top: WindowInfo, _ below: WindowInfo) -> Bool {
+        top.frame.width * top.frame.height < below.frame.width * below.frame.height
+            && top.frame.intersects(below.frame) && !isContainedPopup(top, of: below)
     }
 
     /// Topmost window under a point, preferring main-sized windows, ignoring one PID (our own).

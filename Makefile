@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup test sanitize build universal run smoke scenarios edge notifications latency windows energy install uninstall icon clean soak
+.PHONY: help setup test sanitize build universal run smoke scenarios edge notifications latency spaces overview windows energy install uninstall icon clean soak
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36mmake %-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -44,6 +44,12 @@ latency: build ## How fast the black follows: app switch, ⌘`, shortcut and CLI
 
 notifications: build ## Notification banners: lit where they are, the rest stays black (~40 s, posts real notifications)
 	scripts/notifications.sh
+
+spaces: build ## Full screen, switching Spaces (⌃← / ⌃→), native tabs (~40 s, sends keys)
+	scripts/spaces.sh
+
+overview: build ## Mission Control, App Exposé, Show Desktop: the black steps aside and comes back (~30 s)
+	scripts/overview.sh
 
 windows: ## Live check: Chrome small / Zoom / Fill / full screen vs. the menu bar (drives Chrome, ~30 s)
 	swift scripts/window-states.swift

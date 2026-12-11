@@ -218,7 +218,8 @@ public struct HoleResolver {
         func focusedHole() -> CGRect? {
             guard let pid = source.frontmostPID else { return nil }
             if pid == selfPID || isControllingPiP(pid: pid, source: source) { return previous }
-            return WindowSelector.mainWindow(of: pid, in: windows).map { padded($0.frame) }
+            return WindowSelector.mainWindow(of: pid, in: windows, focused: { source.focusedWindowFrame(of: pid, stack: $0) }, mismatched: source.focusedWindowFrameMismatched)
+                .map { padded($0.frame) }
         }
 
         /// Shared handling for modes that track a specific window.
@@ -236,7 +237,7 @@ public struct HoleResolver {
         case .follow:
             // The front app's own pop-ups that sit away from its window (not merged into it).
             var holes = focusedHole().map { [Hole(rect: $0, isWindow: true)] } ?? []
-            if let pid = source.frontmostPID, pid != selfPID, let main = WindowSelector.mainWindow(of: pid, in: windows) {
+            if let pid = source.frontmostPID, pid != selfPID, let main = WindowSelector.mainWindow(of: pid, in: windows, focused: { source.focusedWindowFrame(of: pid, stack: $0) }, mismatched: source.focusedWindowFrameMismatched) {
                 for w in WindowSelector.detachedPopups(of: main, in: windows) {
                     holes.append(Hole(rect: padded(w.frame), isWindow: true))
                 }

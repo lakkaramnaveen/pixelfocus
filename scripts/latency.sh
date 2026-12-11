@@ -50,7 +50,7 @@ cleanup() {
   "$H" activate "$TERMAPP" >/dev/null 2>&1
   rm -rf "$TMP"
 }
-trap cleanup EXIT
+trap cleanup EXIT; trap 'exit 130' INT TERM; trap '' PIPE
 defaults write com.pixelfocus.app hasOnboarded -bool true
 defaults write com.pixelfocus.app showHints -bool false
 defaults write com.pixelfocus.app autoVideo -string off
@@ -58,7 +58,7 @@ defaults write com.pixelfocus.app autoVideo -string off
 osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' >/dev/null
 sleep 1
 osascript -e 'tell application "System Events" to tell process "TextEdit"' \
-  -e 'set position of window 1 to {120, 160}' -e 'set size of window 1 to {520, 420}' \
+  -e 'set position of (first window whose subrole is "AXStandardWindow") to {120, 160}' -e 'set size of (first window whose subrole is "AXStandardWindow") to {520, 420}' \
   -e 'set position of window 2 to {900, 420}' -e 'set size of window 2 to {560, 420}' -e 'end tell' >/dev/null
 # A Finder window of our own (closed at the end; yours are left alone).
 FINDER_WIN=$(osascript -e 'tell application "Finder" to set w to make new Finder window' \

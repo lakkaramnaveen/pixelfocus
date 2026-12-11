@@ -64,6 +64,7 @@ struct SystemWindowSource: WindowSource {
         return s.overlays.isEmpty ? s.floating : s.floating + NotificationBannerLocator.windows(in: s.overlays)
     }
     func systemDialogWindows() -> [WindowInfo] { Self.snapshot().systemDialogs }
+    var systemOverviewShown: Bool { Self.snapshot().systemOverview }
 
     /// Asked only after a click on the front app's picture-in-picture window, at up to 30 Hz, so the
     /// answer is kept for a quarter second (or until the next app switch). Needs Accessibility
@@ -76,6 +77,60 @@ struct SystemWindowSource: WindowSource {
         let frame = Self.axFocusedWindowFrame(pid)
         Self.focusCache = (pid, FrontApp.switches, now, frame)
         return frame
+    }
+
+    /// Asked at refresh rate while a window is over a larger one of the same app. Focusing another
+    /// window reorders the stack, and anything else that matters changes it too, so an answer is
+    /// kept while the stack is the same (keeping it 0.25 s instead stuck: no event came to refresh
+    /// after it expired). No answer (the app is frozen, busy, just launched), or one that matched no
+    /// window (from a moment ago, mid-drag), is asked again after 0.25 s, then 0.5, 1, 2 s: never
+    /// at once (each try can wait 0.1 s on a frozen app) and never given up on (it may thaw).
+    private static var stackFocusCache: (pid: Int32, stack: Int, switches: Int, frame: CGRect?)?
+    /// The app's last failed lookups, per app, not per stack: dragging a frozen app's window makes
+    /// a new stack every step, and asking at each (0.1 s timeout) stalled PixelFocus to ~10 Hz.
+    private static var focusFailure: (pid: Int32, time: TimeInterval, tries: Int)?
+    /// The last window the app said was focused, by id: used while it can't answer (a frozen app's
+    /// focus can't change, wherever that window has been dragged since).
+    private static var lastFocused: (pid: Int32, id: UInt32)?
+    /// Set when a lookup failed and should be tried again (nothing else may come to refresh: the
+    /// window may just sit there). Read and cleared by `takeFocusRetry`.
+    private static var focusRetry: TimeInterval?
+
+    private static func backoff(_ tries: Int) -> TimeInterval { min(0.25 * pow(2, Double(max(tries, 1) - 1)), 2) }
+
+    func focusedWindowFrame(of pid: Int32, stack: Int) -> CGRect? {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let c = Self.stackFocusCache, c.pid == pid, c.stack == stack, c.switches == FrontApp.switches { return c.frame }
+        let windows = Self.snapshot().normal
+        let failure = Self.focusFailure.flatMap { $0.pid == pid ? $0 : nil }
+        if let f = failure, now - f.time < Self.backoff(f.tries) {
+            // Not asking yet: where the window it last named is now (not cached: the retry asks).
+            return Self.lastFocused.flatMap { last in last.pid == pid ? windows.first { $0.id == last.id }?.frame : nil }
+        }
+        if let f = Self.axFocusedWindowFrame(pid) {
+            Self.focusFailure = nil
+            if let w = windows.first(where: { $0.pid == pid && Geometry.isSameFrame($0.frame, f) }) { Self.lastFocused = (pid, w.id) }
+            Self.stackFocusCache = (pid, stack, FrontApp.switches, f)
+            return f
+        }
+        let tries = (failure?.tries ?? 0) + 1
+        Self.focusFailure = (pid, now, tries)
+        Self.focusRetry = Self.backoff(tries) + 0.01
+        return Self.lastFocused.flatMap { last in last.pid == pid ? windows.first { $0.id == last.id }?.frame : nil }
+    }
+
+    func focusedWindowFrameMismatched() {
+        // The answer was from a moment ago: forget it, and ask again a little later (not at once).
+        guard let c = Self.stackFocusCache else { return }
+        Self.stackFocusCache = nil
+        Self.focusFailure = (c.pid, ProcessInfo.processInfo.systemUptime, 1)
+        Self.focusRetry = Self.backoff(1) + 0.01
+    }
+
+    /// When to try the focused-window lookup again, if the last refresh wants that (and clears it).
+    static func takeFocusRetry() -> TimeInterval? {
+        defer { focusRetry = nil }
+        return focusRetry
     }
 
     private static func axFocusedWindowFrame(_ pid: Int32) -> CGRect? {

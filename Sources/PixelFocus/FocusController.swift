@@ -46,6 +46,23 @@ final class FocusController {
     /// instead of at the next poll, up to seconds later, hidden under the black until then.
     private let notificationEvents = WindowEventWatcher(extraNotifications: [
         kAXUIElementDestroyedNotification, kAXLayoutChangedNotification])
+    /// The Dock's: it announces Mission Control, App Exposé and Show Desktop opening and closing
+    /// (measured: a selection change on its list), so the black steps aside with them, not at the
+    /// next poll.
+    private let dockEvents = WindowEventWatcher(extraNotifications: [kAXSelectedChildrenChangedNotification])
+    /// Set by the app: whether the black steps aside for Mission Control and the like (not in Deep
+    /// Focus, which keeps you on its apps).
+    var stepsAsideForOverview: () -> Bool = { true }
+    /// The black is hidden for a system overview (see `refresh`).
+    private var overviewHidden = false
+    /// After an overview closes; its windows take up to ~1.4 s to land (measured: Show Desktop
+    /// ended by bringing an app forward).
+    static let overviewSettleDelays: [TimeInterval] = [0.05, 0.12, 0.25, 0.4, 0.6, 0.8, 1.05, 1.5]
+    static let overviewGoneAfter: TimeInterval = 0.03
+    static let overviewCheckInterval: TimeInterval = 0.1
+    private var overviewTimer: Timer?
+    private var returningFromOverview = false
+    private var overviewGoneSince: TimeInterval?
     /// The Dock's area while the pointer is on it (lit on top of the mode's own areas).
     private var dockArea: CGRect?
     /// Last mouse drag (moving or resizing a window): the hole must stick to it, not slide.
@@ -94,6 +111,20 @@ final class FocusController {
             // refresh (drags, timer ticks) cost ~35 % more CPU while dragging, for nothing visible.
             SystemWindowSource.invalidateSnapshot()
             self.refresh()
+            self.pullNextTick()
+        }
+        dockEvents.onChange = { [weak self] _ in
+            guard let self, self.isActive else { return }
+            // The Dock announces an overview before its window is up (up to ~0.3 s later), and as
+            // it closes: look again until it shows (or is gone).
+            for d in [0] + Self.overviewSettleDelays {
+                DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                    guard let self, self.isActive else { return }
+                    SystemWindowSource.invalidateSnapshot()
+                    self.refresh()
+                }
+            }
+            self.lastChange = self.now
             self.pullNextTick()
         }
         notificationEvents.onChange = { [weak self] _ in
@@ -147,12 +178,17 @@ final class FocusController {
             DispatchQueue.main.async { [weak self] in
                 self?.watchFrontApp()
                 self?.watchNotificationCenter()
+                self?.watchDock()
             }
         } else {
             timer?.invalidate(); timer = nil
             removeMouseMonitor()
             windowEvents.stop()
             notificationEvents.stop()
+            dockEvents.stop()
+            overviewHidden = false
+            overviewGoneSince = nil
+            overviewTimer?.invalidate(); overviewTimer = nil
             dock.remove()
             if animates { mask.fadeOut() } else { mask.hide() }
             mode = .follow
@@ -186,6 +222,13 @@ final class FocusController {
         let pid = pid ?? NSRunningApplication.runningApplications(withBundleIdentifier: NotificationBanners.bundleID)
             .first?.processIdentifier
         notificationEvents.watch(pid)
+    }
+
+    /// The Dock is restarted now and then (`killall Dock`, changing some of its settings): then
+    /// watched again from the next refresh (see `refresh`).
+    private func watchDock() {
+        guard isEnabled else { return }
+        dockEvents.watch(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier)
     }
 
     /// Whether changes may be animated: the setting is on and Reduce Motion is off.
@@ -237,7 +280,7 @@ final class FocusController {
 
     /// The main window of a given app (used to pin a video player).
     func mainWindow(ofPID pid: Int32) -> WindowInfo? {
-        WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
+        WindowSelector.mainWindow(of: pid, in: source.onScreenWindows(), focused: { [source] in source.focusedWindowFrame(of: pid, stack: $0) }, mismatched: source.focusedWindowFrameMismatched)
     }
 
     /// The system picture-in-picture agent's processes (usually one; none until a PiP opens).
@@ -262,7 +305,7 @@ final class FocusController {
     /// The window the user is focused on (never ours), used to pin.
     func focusedWindow() -> WindowInfo? {
         guard let pid = source.frontmostPID, pid != getpid() else { return nil }
-        return WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
+        return WindowSelector.mainWindow(of: pid, in: source.onScreenWindows(), focused: { [source] in source.focusedWindowFrame(of: pid, stack: $0) }, mismatched: source.focusedWindowFrameMismatched)
     }
 
     func window(at point: CGPoint) -> WindowInfo? {
@@ -288,6 +331,15 @@ final class FocusController {
 
     private func refresh() {
         guard isActive else { return }
+        defer {
+            // The front app couldn't say which window is focused (busy, just relaunched): ask again
+            // shortly, as no event may come.
+            if let delay = SystemWindowSource.takeFocusRetry() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.refresh()
+                }
+            }
+        }
         let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding),
                                     systemPiPPIDs: isVideoMode ? Self.systemPiPPIDs() : [],   // only video mode asks
                                     allowsPictureInPicture: allowsPictureInPicture)
@@ -305,7 +357,63 @@ final class FocusController {
 
         syncDock()
 
-        if blackoutPaused {
+        if let p = dockEvents.pid, kill(p, 0) != 0 { watchDock() }   // the Dock was restarted
+
+        // Mission Control, App Exposé, Show Desktop: you're choosing a window (or looking at the
+        // desktop), which the black would cover, all but the front window's thumbnail. Step aside,
+        // keeping the mode; back as soon as it closes.
+        var overview = source.systemOverviewShown && stepsAsideForOverview()
+        // Gone only once it stays gone: one snapshot mid-animation can miss it (seen: the black
+        // flashed back over Mission Control). Looked at again 30 ms on.
+        if overviewHidden, !overview, isActive, stepsAsideForOverview() {
+            if let since = overviewGoneSince {
+                if now - since < Self.overviewGoneAfter - 0.005 { overview = true }   // timers may fire a hair early
+            } else {
+                overviewGoneSince = now
+                overview = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.overviewGoneAfter) { [weak self] in
+                    guard let self, self.isActive, self.overviewHidden else { return }
+                    SystemWindowSource.invalidateSnapshot()
+                    self.refresh()
+                }
+            }
+        } else {
+            overviewGoneSince = nil
+        }
+        if overview != overviewHidden {
+            overviewHidden = overview
+            if overview {
+                mask.hide()   // at once: the overview animates in itself, over where the black was
+                appliedRects = []
+                needsApply = true
+                // Nothing announces Show Desktop ending (it ends when you bring an app forward, and
+                // that refresh can still see it): look every 0.1 s while one is up.
+                overviewTimer?.invalidate()
+                let t = Timer(timeInterval: Self.overviewCheckInterval, repeats: true) { [weak self] _ in
+                    guard let self, self.isActive, self.overviewHidden else { return }
+                    SystemWindowSource.invalidateSnapshot()
+                    self.refresh()
+                }
+                t.tolerance = 0.02
+                RunLoop.main.add(t, forMode: .common)
+                overviewTimer = t
+            } else {
+                overviewTimer?.invalidate(); overviewTimer = nil
+                returningFromOverview = true   // no fade back in: the overview's own closing animation is the transition
+                // Your windows slide back into place (from off screen, for Show Desktop), moved by
+                // the window server, so no event comes when they land: look again as they do.
+                for d in Self.overviewSettleDelays {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                        guard let self, self.isActive, !self.overviewHidden else { return }
+                        SystemWindowSource.invalidateSnapshot()
+                        self.refresh()
+                    }
+                }
+            }
+            syncDock()
+        }
+
+        if blackoutPaused || overviewHidden {
             holes = result.holes
             needsApply = true      // re-apply once the pause ends
             if modeChanged { onStateChange?() }
@@ -330,8 +438,9 @@ final class FocusController {
             // Slide on window switches and scrolls; never while a window is being dragged or
             // resized (the hole must stick to it), nor while the Dock comes and goes.
             let dragging = lastDrag.map { now - $0 < policy.interactionWindow } ?? false
-            let transition: MaskController.Transition = animates && !dragging && !dockChanged ? .animated : .instant
+            let transition: MaskController.Transition = animates && !dragging && !dockChanged && !returningFromOverview ? .animated : .instant
             dockChanged = false
+            returningFromOverview = false
             let underDock = dockArea.map { DockReveal.underDock(area: $0, holes: holes.map(\.rect)) } ?? []
             mask.apply(rects: rects, corners: corners, underDock: underDock, opacity: CGFloat(opacity),
                        blockClicks: settings.blockClicks, transition: transition)
@@ -344,7 +453,7 @@ final class FocusController {
 
     /// Hot strips at the Dock's edge while the blackout is showing and the setting is on.
     private func syncDock() {
-        let want = settings.revealDock && isActive && !blackoutPaused
+        let want = settings.revealDock && isActive && !blackoutPaused && !overviewHidden
         if want && !dock.isInstalled {
             let covered = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly).map(\.frame)
             dock.install(screens: NSScreen.screens.filter { covered.contains($0.frame) })

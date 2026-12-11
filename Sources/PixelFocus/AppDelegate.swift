@@ -68,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let id = SystemWindowSource.bundleID(w.pid) else { return false }
             return s.allowedBundleIDs.contains(id)
         }
+        focus.stepsAsideForOverview = { [weak self] in self?.deepFocus.session == nil }
         focus.onEvent = { [weak self] e in
             if e == .targetClosed { self?.targetClosed() }
             if e == .areaOffscreen { self?.hint("Display disconnected · its area is no longer lit") }

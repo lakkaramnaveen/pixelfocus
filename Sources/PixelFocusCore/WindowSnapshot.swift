@@ -32,6 +32,10 @@ public struct WindowSnapshot: Equatable {
     /// pop-up would light the whole display, so they aren't in `floating`; what's shown in
     /// Notification Center's is looked up separately.
     public var overlays: [WindowInfo] = []
+    /// Mission Control, App Exposé or Show Desktop is up: macOS's overview of your windows (or
+    /// your desktop), which the black would cover. Measured (macOS 27): each puts a full-display
+    /// WindowManager window below the mask (layer 19; 18 for Show Desktop), present only then.
+    public var systemOverview = false
 
     public init() {}
 
@@ -55,6 +59,9 @@ public struct WindowSnapshot: Equatable {
             }
             guard big else { continue }
             let bundle = bundleID(w.pid)
+            if w.layer >= SystemOverview.minLayer, bundle == SystemOverview.bundleID, coversDisplay(w.frame, screens: screens) {
+                s.systemOverview = true
+            }
             if w.layer > 0, w.pid != selfPID, let b = bundle, !SystemDialogs.floatingExcluded.contains(b) {
                 if coversDisplay(w.frame, screens: screens) { s.overlays.append(w.info) } else { s.floating.append(w.info) }
             }
@@ -66,6 +73,13 @@ public struct WindowSnapshot: Equatable {
         s.floating = WindowSelector.visible(s.floating, screens: screens)
         s.systemDialogs = WindowSelector.visible(s.systemDialogs, screens: screens)
         return s
+    }
+
+    public enum SystemOverview {
+        public static let bundleID = "com.apple.WindowManager"
+        /// Show Desktop's layer; Mission Control and App Exposé use 19. (Stage Manager's own
+        /// windows are lower, and don't cover the display.)
+        public static let minLayer = 18
     }
 
     /// Covers at least this much of a display: an overlay, not a pop-up.

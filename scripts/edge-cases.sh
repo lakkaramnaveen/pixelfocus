@@ -18,6 +18,11 @@ B="$APP/Contents/MacOS/PixelFocus"
 pgrep -x TextEdit >/dev/null && { echo "TextEdit is open: close it first (this test opens and quits its own)."; exit 1; }
 
 TMP=$(mktemp -d)
+# The installed copy runs under a login agent that restarts it: test a copy of it from elsewhere,
+# so stopping and starting the test copy can't race the agent (or leave the installed one quit).
+if [[ "$APP" == /Applications/* || "$APP" == "$HOME/Applications/"* ]]; then
+  ditto "$APP" "$TMP/copy/PixelFocus.app"; APP="$TMP/copy/PixelFocus.app"; B="$APP/Contents/MacOS/PixelFocus"
+fi
 H="$TMP/edge-helper"
 swiftc -O -o "$H" scripts/edge-helper.swift 2>/dev/null || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
 case "${TERM_PROGRAM:-}" in
@@ -45,7 +50,7 @@ cleanup() {
   "$H" activate "$TERMAPP" >/dev/null 2>&1
   rm -rf "$TMP"
 }
-trap cleanup EXIT
+trap cleanup EXIT; trap 'exit 130' INT TERM; trap '' PIPE
 defaults write com.pixelfocus.app hasOnboarded -bool true
 defaults write com.pixelfocus.app showHints -bool false
 defaults write com.pixelfocus.app autoVideo -string off
@@ -61,7 +66,9 @@ lit() {
   case "$r" in
     OK*) ok "$1";;
     NOWIN*) if [[ -n "${3:-}" ]]; then ok "$1 (no window in front)"; else bad "$1 — $r"; fi;;
-    *) bad "$1 — $r";;
+    *) sleep 2; local later; later=$("$H" check)   # slow, or stuck?
+       case "$later" in OK*) later="right 2 s later";; *) later="still wrong 2 s later: $later";; esac
+       bad "$1 — $r ($later)";;
   esac
 }
 # alive <name>: same process, answering quickly, focus on.
@@ -78,7 +85,7 @@ doc() {
 activate
 if (count of documents) is 0 then make new document
 end tell' -e 'delay 0.4' -e 'tell application "System Events" to tell process "TextEdit"' \
-            -e 'set size of window 1 to {586, 488}' -e 'set position of window 1 to {400, 200}' -e 'end tell' >/dev/null
+            -e 'set size of (first window whose subrole is "AXStandardWindow") to {586, 488}' -e 'set position of (first window whose subrole is "AXStandardWindow") to {400, 200}' -e 'end tell' >/dev/null
 }
 TITLE_X=700; TITLE_Y=212   # on the document's title bar at {400, 200}
 
@@ -122,13 +129,13 @@ osascript -e 'tell application "TextEdit" to make new document' >/dev/null; lit 
 
 echo "7. Minimize and restore"
 doc
-osascript -e 'tell application "System Events" to tell process "TextEdit" to set value of attribute "AXMinimized" of window 1 to true' >/dev/null
+osascript -e 'tell application "System Events" to tell process "TextEdit" to set value of attribute "AXMinimized" of (first window whose subrole is "AXStandardWindow") to true' >/dev/null
 lit "minimized" 1.0 nowin
 osascript -e 'tell application "TextEdit" to set miniaturized of window 1 to false' >/dev/null; "$H" activate TextEdit; lit "restored" 1.0
 
 echo "8. Off screen and oversized"
-osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of window 1 to {-300, 200}' >/dev/null; lit "half off the left edge"
-osascript -e 'tell application "System Events" to tell process "TextEdit"' -e 'set position of window 1 to {0, 30}' -e 'set size of window 1 to {4000, 3000}' -e 'end tell' >/dev/null
+osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of (first window whose subrole is "AXStandardWindow") to {-300, 200}' >/dev/null; lit "half off the left edge"
+osascript -e 'tell application "System Events" to tell process "TextEdit"' -e 'set position of (first window whose subrole is "AXStandardWindow") to {0, 30}' -e 'set size of (first window whose subrole is "AXStandardWindow") to {4000, 3000}' -e 'end tell' >/dev/null
 lit "bigger than the screen"
 doc; lit "back to normal"
 

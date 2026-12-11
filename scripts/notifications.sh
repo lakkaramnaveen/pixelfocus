@@ -50,7 +50,7 @@ cleanup() {
   "$H" activate "$TERMAPP" >/dev/null 2>&1
   rm -rf "$TMP"
 }
-trap cleanup EXIT
+trap cleanup EXIT; trap 'exit 130' INT TERM; trap '' PIPE
 defaults write com.pixelfocus.app hasOnboarded -bool true
 defaults write com.pixelfocus.app showHints -bool false
 defaults write com.pixelfocus.app autoVideo -string off
@@ -58,8 +58,8 @@ defaults write com.pixelfocus.app autoVideo -string off
 ("$B" >/dev/null 2>&1 &); sleep 2; "$B" on >/dev/null; "$B" follow >/dev/null
 osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' >/dev/null
 sleep 1
-osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of window 1 to {500, 250}' \
-          -e 'tell application "System Events" to tell process "TextEdit" to set size of window 1 to {500, 400}' >/dev/null
+osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of (first window whose subrole is "AXStandardWindow") to {500, 250}' \
+          -e 'tell application "System Events" to tell process "TextEdit" to set size of (first window whose subrole is "AXStandardWindow") to {500, 400}' >/dev/null
 # Pointer on the document, away from where banners appear (hovering one keeps it up).
 "$H" click 750 450 >/dev/null 2>&1; sleep 1.5
 

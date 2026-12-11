@@ -73,6 +73,7 @@ PREFS_BACKUP=$(mktemp)
 defaults export $D "$PREFS_BACKUP" 2>/dev/null || true
 [[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -data "$SESSION_BEFORE" "$PREFS_BACKUP"
 trap 'pkill -x PixelFocus 2>/dev/null; defaults delete '$D' 2>/dev/null; defaults import '$D' "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
+trap 'exit 130' INT TERM; trap '' PIPE   # the EXIT cleanup runs however it ends
 fresh_prefs() {
   defaults delete $D 2>/dev/null
   defaults write $D hasOnboarded -bool true

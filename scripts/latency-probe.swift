@@ -31,13 +31,33 @@ func post(_ t: CGEventType, _ p: CGPoint) {
     CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)
 }
 
+/// The window you're in, given the window server's candidates (front to back): the front one's
+/// app's focused window per Accessibility (macOS's text-input bubble sits in a clear window over
+/// the document), else the topmost.
+func focusedAmong(_ c: [[String: Any]]) -> [String: Any]? {
+    guard let top = c.first else { return nil }
+    let pid = top[kCGWindowOwnerPID as String] as! Int32
+    var w: CFTypeRef?, p: CFTypeRef?, s: CFTypeRef?
+    let app = AXUIElementCreateApplication(pid)
+    guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &w) == .success, let w,
+          AXUIElementCopyAttributeValue(w as! AXUIElement, kAXPositionAttribute as CFString, &p) == .success,
+          AXUIElementCopyAttributeValue(w as! AXUIElement, kAXSizeAttribute as CFString, &s) == .success else { return top }
+    var pt = CGPoint.zero, sz = CGSize.zero
+    AXValueGetValue(p as! AXValue, .cgPoint, &pt); AXValueGetValue(s as! AXValue, .cgSize, &sz)
+    let f = CGRect(origin: pt, size: sz)
+    return c.first { ($0[kCGWindowOwnerPID as String] as! Int32) == pid && {
+        let b = $0[kCGWindowBounds as String] as! [String: Double]
+        return abs(b["X"]! - f.minX) < 2 && abs(b["Y"]! - f.minY) < 2 && abs(b["Width"]! - f.width) < 2 && abs(b["Height"]! - f.height) < 2
+    }($0) } ?? top
+}
+
 /// The frontmost normal window (the window server lists front to back; not ours). Read this way
 /// because a tool without an event loop never sees NSWorkspace's front app change.
 func frontWindow() -> (id: Int, rect: CGRect)? {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    guard let w = list.first(where: { !pf.contains($0[kCGWindowOwnerPID as String] as! Int32)
-                                       && ($0[kCGWindowLayer as String] as? Int) == 0
-                                       && (($0[kCGWindowBounds as String] as? [String: Double])?["Height"] ?? 0) > 100 }) else { return nil }
+    guard let w = focusedAmong(list.filter { !pf.contains($0[kCGWindowOwnerPID as String] as! Int32)
+                                              && ($0[kCGWindowLayer as String] as? Int) == 0
+                                              && (($0[kCGWindowBounds as String] as? [String: Double])?["Height"] ?? 0) > 100 }) else { return nil }
     let b = w[kCGWindowBounds as String] as! [String: Double]
     return (w[kCGWindowNumber as String] as! Int, CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!))
 }
