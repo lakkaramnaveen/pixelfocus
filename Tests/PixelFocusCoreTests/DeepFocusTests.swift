@@ -65,8 +65,10 @@ final class DeepFocusTests: XCTestCase {
         XCTAssertNil(Command(arguments: ["deep-focus", "13h"]))
         XCTAssertNil(Command(arguments: ["deep-focus", "+30"]))
         XCTAssertNil(Command(arguments: ["deep-focus", "-5"]))
-        XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=2h")!), .deepFocus(minutes: 120))
-        XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=25")!), .deepFocus(minutes: 25))
+        // A link (any web page can open one) only opens the Deep Focus window, to start from there.
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=2h")!), .deepFocus(minutes: nil))
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=25")!), .deepFocus(minutes: nil))
+        XCTAssertNil(Command(url: URL(string: "pixelfocus://deep-focus?value=99h")!))
         XCTAssertEqual(Command(url: URL(string: "pixelfocus://deep-focus?value=end")!), .deepFocusEnd)
         for c in [Command.deepFocus(minutes: 90), .deepFocus(minutes: nil), .deepFocusEnd] {
             XCTAssertEqual(Command(arguments: [c.wireValue]), c)

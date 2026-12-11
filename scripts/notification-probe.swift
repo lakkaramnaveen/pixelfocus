@@ -45,12 +45,20 @@ func closeBanners() {
         if let close = (names as? [String])?.first(where: { $0.hasPrefix("Name:Close") }) { AXUIElementPerformAction(b, close as CFString) }
     }
 }
-func covered(_ p: CGPoint, in list: [[String: Any]]? = nil) -> Bool {
+/// Whether `p` is under PixelFocus's black. A corner-rounding pane (a small square at a lit area's
+/// corner) is black only outside its quarter circle, centred on its corner nearest `around`'s centre.
+func covered(_ p: CGPoint, in list: [[String: Any]]? = nil, around: CGRect? = nil) -> Bool {
     let list = list ?? (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]])
     return list.contains { w in
         guard pf.contains(w[kCGWindowOwnerPID as String] as! Int32), (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.5 else { return false }
         let b = w[kCGWindowBounds as String] as! [String: Double]
-        return CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!).contains(p)
+        let r = CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!)
+        guard r.contains(p) else { return false }
+        guard r.width <= 40, r.height <= 40, abs(r.width - r.height) < 1 else { return true }
+        let c = around.map { CGPoint(x: $0.midX, y: $0.midY) } ?? p
+        let corners = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)]
+        let o = corners.min { hypot($0.x - c.x, $0.y - c.y) < hypot($1.x - c.x, $1.y - c.y) }!
+        return hypot(p.x - o.x, p.y - o.y) > r.width
     }
 }
 let screenCG: CGRect = { let f = NSScreen.screens[0].frame; return CGRect(x: 0, y: 0, width: f.width, height: f.height) }()
@@ -76,7 +84,7 @@ func partlyCovered(_ b: CGRect) -> String? {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
     for fx in [0.0, 0.5, 1.0] { for fy in [0.0, 0.5, 1.0] {
         let p = CGPoint(x: r.minX + r.width * fx, y: r.minY + r.height * fy)
-        if covered(p, in: list) { return "banner \(Int(b.minX)),\(Int(b.minY)) \(Int(b.width))x\(Int(b.height)): black at \(Int(p.x)),\(Int(p.y))" }
+        if covered(p, in: list, around: b) { return "banner \(Int(b.minX)),\(Int(b.minY)) \(Int(b.width))x\(Int(b.height)): black at \(Int(p.x)),\(Int(p.y))" }
     } }
     return nil
 }

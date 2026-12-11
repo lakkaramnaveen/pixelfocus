@@ -50,9 +50,11 @@ func printHelp() {
 func request(_ command: Command = .status) -> String? {
     let center = DistributedNotificationCenter.default()
     var reply: String?
-    let token = center.addObserver(forName: Notify.reply, object: nil, queue: nil) { reply = $0.object as? String }
-    defer { center.removeObserver(token) }
-    center.postNotificationName(Notify.name, object: command.wireValue, userInfo: nil, deliverImmediately: true)
+    // A name of its own, so no other app can listen in on the answer (see CommandChannel).
+    let name = CommandChannel.newReplyName()
+    let observer = center.addObserver(forName: name, object: nil, queue: nil) { reply = $0.object as? String }
+    defer { center.removeObserver(observer) }
+    CommandChannel.send(command, reply: name)
     let deadline = Date().addingTimeInterval(2)
     while reply == nil && Date() < deadline {
         RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
@@ -117,8 +119,9 @@ if let first = args.first {
             print("PixelFocus is not running.")   // nothing to stop; don't launch just to quit
         default:
             if running {
-                DistributedNotificationCenter.default().postNotificationName(
-                    Notify.name, object: cmd.wireValue, userInfo: nil, deliverImmediately: true)
+                // Without a token (a copy from before tokens, still running mid-update) it's sent
+                // as is: such a copy accepts it, a current one ignores it.
+                CommandChannel.send(cmd)
                 print("PixelFocus: \(cmd.wireValue)")
             } else {
                 // Launch *this* bundle (not whichever copy Launch Services prefers) with the command.
@@ -148,8 +151,7 @@ if LoginItem.isRunningUnderAgent {
 
 // Single instance: if already running (e.g. started at login), forward and exit.
 if Bundle.main.bundleIdentifier == bundleID, isAppRunning() {
-    DistributedNotificationCenter.default().postNotificationName(
-        Notify.name, object: (launchCommand ?? .settings).wireValue, userInfo: nil, deliverImmediately: true)
+    CommandChannel.send(launchCommand ?? .settings)
     exit(0)
 }
 

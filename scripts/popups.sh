@@ -43,7 +43,11 @@ defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
 MOUSE=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var p=$.NSEvent.mouseLocation; Math.round(p.x)+" "+Math.round(p.y)')
 cleanup() {
   "$B" quit >/dev/null 2>&1; sleep 0.5; pkill -f "$B" 2>/dev/null
+  # Gone before the preferences are put back: a copy still quitting writes its (cleared) session.
+  for _ in $(seq 1 30); do pgrep -f "$B" >/dev/null || break; sleep 0.1; done; pkill -9 -f "$B" 2>/dev/null
   osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
+  # Ours (each test refuses to start with TextEdit open): a sheet left up can block quitting.
+  for _ in $(seq 1 20); do pgrep -x TextEdit >/dev/null || break; sleep 0.1; done; pkill -x TextEdit 2>/dev/null
   defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null
   [[ -n "$RUNNING" ]] && open -g "$RUNNING"
   "$H" activate "$TERMAPP" >/dev/null 2>&1
@@ -58,8 +62,12 @@ defaults write com.pixelfocus.app autoVideo -string off
 # Up and answering ("not running" also exits 0, so check what it says).
 for _ in $(seq 1 50); do case "$("$B" status 2>/dev/null)" in on*|off*) break;; esac; sleep 0.1; done
 "$B" on >/dev/null; "$B" follow >/dev/null
+# TextEdit can open its Open panel at launch: dismiss it (as the spaces test does), so the one
+# document made here is what's in front.
+dialogs() { osascript -e 'tell application "System Events" to tell process "TextEdit" to count (windows whose subrole is "AXDialog" or name is "Open")' 2>/dev/null || echo 0; }
 osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' >/dev/null
-sleep 1
+for _ in $(seq 15); do (( $(dialogs) > 0 )) && { "$H" key 53; sleep 0.3; break; }; sleep 0.2; done
+sleep 0.6
 osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of (first window whose subrole is "AXStandardWindow") to {500, 250}' \
           -e 'tell application "System Events" to tell process "TextEdit" to set size of (first window whose subrole is "AXStandardWindow") to {500, 400}' >/dev/null
 # Pointer on the document, away from where banners appear (hovering one keeps it up).
@@ -83,6 +91,29 @@ popup "script dialog (osascript, no bundle id)" osascript 'display dialog "Pixel
 popup "script alert (osascript)" osascript 'display alert "PixelFocus test alert" message "from a script" giving up after 3'
 popup "a background app's dialog (System Events)" "System Events" 'tell application "System Events" to display dialog "PixelFocus test" giving up after 3'
 popup "a dialog asking for text" osascript 'display dialog "Name?" default answer "PixelFocus" giving up after 3'
+# TextEdit's own: sheets (Save, Print), the Open panel, the Font and Colors panels. Each must be lit
+# (the document behind may or may not be: it isn't checked).
+# panel <name> <key code> <modifiers> <how to close: esc | key | colors>
+panel() {
+  osascript -e 'tell application "TextEdit" to activate' >/dev/null; sleep 0.3
+  read -r seen lit black < <(LAYER0=1 KEY="$2 $3" DEBUG=${DEBUG:-} "$P" 1.5 TextEdit 2>"$TMP/why")
+  [[ -n "${DEBUG:-}" ]] && echo "    $(cat "$TMP/why")"
+  if (( seen < 0 )); then bad "$1: never appeared"
+  elif (( lit < 0 )); then bad "$1: black the whole time"
+  elif (( lit <= 300 && black <= 60 )); then ok "$1: lit $lit ms after it appeared, stayed lit"
+  else bad "$1: lit after $lit ms (limit 300), then partly black for $black ms"; fi
+  case "$4" in
+    esc) "$H" key 53 ;;
+    key) "$H" key "$2" "$3" ;;
+    colors) osascript -e 'tell application "System Events" to tell process "TextEdit" to click (first button whose subrole is "AXCloseButton") of window "Colors"' >/dev/null 2>&1 ;;
+  esac
+  sleep 0.6
+}
+panel "Save sheet (⌘S)" 1 c esc
+panel "Print sheet (⌘P)" 35 c esc
+panel "Open panel (⌘O)" 31 c esc
+panel "Font panel (⌘T)" 17 c key
+panel "Colors panel (⇧⌘C)" 8 cs colors
 # A banner arriving while a script dialog is up: both lit.
 (osascript -e 'display dialog "PixelFocus test dialog" giving up after 4' >/dev/null 2>&1 &); sleep 0.5
 read -r partly n < <("$TMP/banner-check" - 2>"$TMP/why")

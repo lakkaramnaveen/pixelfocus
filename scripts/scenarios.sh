@@ -31,8 +31,10 @@ front_terminal() {
   sleep 0.5
 }
 alive() { pgrep -x PixelFocus >/dev/null && echo yes || echo no; }
-wait_running() { for _ in $(seq 1 40); do [[ "$(st)" != "not running" && "$(st)" != unknown* ]] && return; sleep 0.25; done; }
+wait_running() { for _ in $(seq 1 80); do [[ "$(st)" != "not running" && "$(st)" != unknown* ]] && return; sleep 0.25; done; }
 wait_stopped() { for _ in $(seq 1 40); do pgrep -x PixelFocus >/dev/null || return; sleep 0.25; done; pkill -x PixelFocus; sleep 0.5; }
+# until_st <status>: wait (up to 2 s) until the status reads that, instead of a fixed sleep.
+until_st() { for _ in $(seq 1 40); do [[ "$(st)" == "$1" ]] && return; sleep 0.05; done; }
 hexjson() { printf '%s' "$1" | xxd -p | tr -d '\n'; }
 
 # Mask panes (layer 26) and their alpha, straight from the window server.
@@ -72,7 +74,8 @@ done
 PREFS_BACKUP=$(mktemp)
 defaults export $D "$PREFS_BACKUP" 2>/dev/null || true
 [[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -data "$SESSION_BEFORE" "$PREFS_BACKUP"
-trap 'pkill -x PixelFocus 2>/dev/null; defaults delete '$D' 2>/dev/null; defaults import '$D' "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
+# Gone before the preferences are put back: a copy still quitting writes its (cleared) session.
+trap 'pkill -x PixelFocus 2>/dev/null; for _ in $(seq 1 30); do pgrep -x PixelFocus >/dev/null || break; sleep 0.1; done; pkill -9 -x PixelFocus 2>/dev/null; defaults delete '$D' 2>/dev/null; defaults import '$D' "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
 trap 'exit 130' INT TERM; trap '' PIPE   # the EXIT cleanup runs however it ends
 fresh_prefs() {
   defaults delete $D 2>/dev/null
@@ -110,16 +113,16 @@ front_terminal
 "$BIN" on >/dev/null; wait_running; sleep 1
 check "on launches the app"       "on (follow)" "$(st)"
 [[ "$(pane_count)" -ge 1 ]] && check "black panes shown" ok ok || check "black panes shown" ">=1" "$(pane_count)"
-"$BIN" pin >/dev/null; sleep 0.7;      check "pin"                  "on (pin)" "$(st)"
-"$BIN" pin >/dev/null; sleep 0.7;      check "pin again stays pinned" "on (pin)" "$(st)"
-"$BIN" follow >/dev/null; sleep 0.7;   check "follow"               "on (follow)" "$(st)"
-"$BIN" add >/dev/null; sleep 0.7;      check "add → pin"            "on (pin)" "$(st)"
-"$BIN" add >/dev/null; sleep 0.7;      check "add again → removed"  "on (follow)" "$(st)"
-"$BIN" toggle >/dev/null; sleep 0.7;   check "toggle off"           "off" "$(st)"
+"$BIN" pin >/dev/null; until_st "on (pin)";      check "pin"                  "on (pin)" "$(st)"
+"$BIN" pin >/dev/null; sleep 0.3; until_st "on (pin)";      check "pin again stays pinned" "on (pin)" "$(st)"
+"$BIN" follow >/dev/null; until_st "on (follow)";   check "follow"               "on (follow)" "$(st)"
+"$BIN" add >/dev/null; until_st "on (pin)";      check "add → pin"            "on (pin)" "$(st)"
+"$BIN" add >/dev/null; sleep 0.3; until_st "on (follow)";      check "add again → removed"  "on (follow)" "$(st)"
+"$BIN" toggle >/dev/null; until_st "off";   check "toggle off"           "off" "$(st)"
 check "panes hidden when off"     "0" "$(pane_count)"
-"$BIN" add >/dev/null; sleep 0.7;      check "add while off turns on, pinned" "on (pin)" "$(st)"
-"$BIN" off >/dev/null; sleep 0.5;      check "off clears the mode" "off" "$(st)"
-"$BIN" on >/dev/null; sleep 0.7;       check "on after pin starts in follow" "on (follow)" "$(st)"
+"$BIN" add >/dev/null; until_st "on (pin)";      check "add while off turns on, pinned" "on (pin)" "$(st)"
+"$BIN" off >/dev/null; until_st "off";      check "off clears the mode" "off" "$(st)"
+"$BIN" on >/dev/null; until_st "on (follow)";       check "on after pin starts in follow" "on (follow)" "$(st)"
 for i in 1 2 3 4 5; do "$BIN" toggle >/dev/null; done; sleep 1
 check "5 rapid toggles end on"    "off" "$(st)"
 "$BIN" on >/dev/null; sleep 0.5
@@ -172,19 +175,25 @@ check "session record cleared"    "no" "$(defaults read $D deepFocusSession >/de
 # ---------------------------------------------------------------------------------------------
 section "6b. Timed focus (on <minutes>)"
 "$BIN" off >/dev/null; sleep 0.5
-"$BIN" on 25 >/dev/null; sleep 0.7;    check "on 25"                     "on (follow) · 25 min left" "$(st)"
-"$BIN" on 1h >/dev/null; sleep 0.7;    check "on 1h sets a new end time" "on (follow) · 1 h 00 min left" "$(st)"
+"$BIN" on 25 >/dev/null; until_st "on (follow) · 25 min left";    check "on 25"                     "on (follow) · 25 min left" "$(st)"
+"$BIN" on 1h >/dev/null; until_st "on (follow) · 1 h 00 min left";    check "on 1h sets a new end time" "on (follow) · 1 h 00 min left" "$(st)"
 open -g -a "$APP" "pixelfocus://on?value=50"; sleep 1; check "link on?value=50"   "on (follow) · 50 min left" "$(st)"
-"$BIN" on >/dev/null; sleep 0.5;       check "plain on keeps the timer"  "on (follow) · 50 min left" "$(st)"
+"$BIN" on >/dev/null; sleep 0.3; until_st "on (follow) · 50 min left";       check "plain on keeps the timer"  "on (follow) · 50 min left" "$(st)"
 kill -9 "$(pgrep -x PixelFocus)"; wait_stopped
 open -g "$APP"; wait_running; sleep 1
 check "crash restart keeps the end time" "on (follow) · 50 min left" "$(st)"
-"$BIN" toggle >/dev/null; sleep 0.5;   check "toggle off ends the session" "off" "$(st)"
-"$BIN" on >/dev/null; sleep 0.5;       check "next on is untimed"        "on (follow)" "$(st)"
+"$BIN" toggle >/dev/null; until_st "off";   check "toggle off ends the session" "off" "$(st)"
+"$BIN" on >/dev/null; until_st "on (follow)";       check "next on is untimed"        "on (follow)" "$(st)"
 "$BIN" off >/dev/null; sleep 0.5
 # Under a minute left reads "< 1 min" (same format as Deep Focus).
-"$BIN" on 1 >/dev/null; sleep 0.7;     check "on 1"                      "on (follow) · < 1 min left" "$(st)"
-for _ in $(seq 1 70); do [[ "$(st)" == off ]] && break; sleep 1; done
+"$BIN" on 1 >/dev/null; until_st "on (follow) · < 1 min left";     check "on 1"                      "on (follow) · < 1 min left" "$(st)"
+# Running out: the same timer, from a saved session ending in 10 s (a slow launch can take a few) (not a minute's wait).
+"$BIN" quit >/dev/null; wait_stopped
+SOON=$(printf '{"mode":{"follow":{}},"timerEndsAt":%d}' $(( $(date +%s) - 978307200 + 10 )))   # seconds since 2001
+defaults write $D focusSession -data "$(hexjson "$SOON")"
+open -g "$APP"; wait_running; until_st "on (follow) · < 1 min left"   # restored a moment after launch
+S=$(st); [[ "$S" == "on (follow) · < 1 min left" ]] && check "a session ending in 10 s is restored" ok ok || check "a session ending in 10 s is restored" "on (follow) · < 1 min left" "$S"
+for _ in $(seq 1 150); do [[ "$(st)" == off ]] && break; sleep 0.1; done
 check "turns itself off when time is up" "off" "$(st)"
 check "no session record once done" "no" "$(defaults read $D focusSession >/dev/null 2>&1 && echo yes || echo no)"
 "$BIN" quit >/dev/null; wait_stopped
@@ -198,12 +207,12 @@ open -g "$APP"; wait_running; sleep 1;  check "absurd end time not restored" "of
 "$BIN" on 25 >/dev/null; sleep 0.5; S=$(st)
 [[ "$S" == *"deep focus"* && "$S" != *"25 min left"* ]] && check "on 25 during Deep Focus: Deep Focus decides" ok ok \
   || check "on 25 during Deep Focus: Deep Focus decides" "…deep focus… (no timer)" "$S"
-"$BIN" deep-focus end >/dev/null; sleep 1; check "focus off after Deep Focus" "off" "$(st)"
+"$BIN" deep-focus end >/dev/null; until_st "off"; check "focus off after Deep Focus" "off" "$(st)"
 
 # ---------------------------------------------------------------------------------------------
 section "7. Crash restore and crash-loop guard"
 front_terminal
-"$BIN" pin >/dev/null; sleep 1;        check "pinned before crash" "on (pin)" "$(st)"
+"$BIN" pin >/dev/null; until_st "on (pin)";        check "pinned before crash" "on (pin)" "$(st)"
 kill -9 "$(pgrep -x PixelFocus)"; wait_stopped
 open -g "$APP"; wait_running; sleep 1
 check "relaunch after crash restores" "on (pin)" "$(st)"
@@ -267,3 +276,4 @@ check "doctor reports from the running app" "yes" "$(grep -q '^Accessibility' <<
 
 echo; echo "Passed $PASS, failed $FAIL"
 [[ $FAIL -eq 0 ]]
+

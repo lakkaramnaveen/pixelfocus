@@ -15,11 +15,15 @@ public enum FocusTarget: Equatable, Codable {
     }
 }
 
-/// One lit area. `isWindow` areas get rounded corners to match the window.
+/// One lit area. `isWindow` areas get rounded corners to match the window; others get
+/// `cornerRadius` if set (a notification banner's), or none.
 public struct Hole: Equatable {
     public var rect: CGRect
     public var isWindow: Bool
-    public init(rect: CGRect, isWindow: Bool) { self.rect = rect; self.isWindow = isWindow }
+    public var cornerRadius: CGFloat?
+    public init(rect: CGRect, isWindow: Bool, cornerRadius: CGFloat? = nil) {
+        self.rect = rect; self.isWindow = isWindow; self.cornerRadius = cornerRadius
+    }
 }
 
 /// What stays visible while focus mode is on.
@@ -187,12 +191,11 @@ public struct HoleResolver {
             r.holes.append(Hole(rect: rect, isWindow: true))
             r.extraCount += 1
         }
-        // Notification banners (in Deep Focus, not Notification Center's: they stay dark). Their
-        // rows reach the display's edge, wider than the banner: no window corners on them, which
-        // only cut into the banner's own.
-        for w in source.notificationBanners().filter(allowsPictureInPicture) where w.pid != selfPID {
+        // Notification banners (in Deep Focus, not Notification Center's: they stay dark), with
+        // their own corners at rest (not a window's: see `NotificationBanners.areas`).
+        for (w, radius) in source.notificationBanners() where allowsPictureInPicture(w) && w.pid != selfPID {
             guard !r.holes.contains(where: { $0.rect.contains(w.frame) }) else { continue }
-            r.holes.append(Hole(rect: w.frame, isWindow: false))
+            r.holes.append(Hole(rect: w.frame, isWindow: false, cornerRadius: radius))
             r.extraCount += 1
         }
         return r

@@ -37,6 +37,8 @@ defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
 cleanup() {
   set +e   # under `set -e`, pkill finding nothing ended the cleanup before your copy came back
   "$B" quit >/dev/null 2>&1; sleep 0.5; pkill -f "$B" 2>/dev/null
+  # Gone before the preferences are put back: a copy still quitting writes its (cleared) session.
+  for _ in $(seq 1 30); do pgrep -f "$B" >/dev/null || break; sleep 0.1; done; pkill -9 -f "$B" 2>/dev/null
   defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"
   if [[ -n "$RESTART_APP" ]]; then
     open -g "$RESTART_APP"

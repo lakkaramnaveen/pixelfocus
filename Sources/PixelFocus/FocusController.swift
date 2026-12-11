@@ -450,12 +450,15 @@ final class FocusController {
             // is usually animating in (an alert zooms from a few points to full size over ~400 ms):
             // follow it frame by frame, without the slide, until it settles.
             let extras = Array(result.holes.suffix(result.extraCount))
+            // The mode's own areas changing in place (a sheet sliding out and growing) are followed
+            // the same way: instantly, frame by frame, until they settle.
+            let reshaping = PopupMotion.isReshaping(Array(holes.dropLast(lastExtras.count)), Array(result.modeHoles))
             let popupMoving = extras != lastExtras && !extras.isEmpty
             // Lit with a margin of its last step, so the next frame's growth isn't black until seen.
             let lead = popupMoving ? PopupMotion.leading(extras, previous: lastExtras) : extras
             popupLeading = lead != extras
             lastExtras = extras
-            if popupMoving { schedulePopupFollow() }
+            if popupMoving || reshaping { schedulePopupFollow() }
             holes = result.holes
             needsApply = false
             lastChange = now
@@ -474,7 +477,7 @@ final class FocusController {
             // Slide on window switches and scrolls; never while a window is being dragged or
             // resized (the hole must stick to it), nor while the Dock comes and goes.
             let dragging = lastDrag.map { now - $0 < policy.interactionWindow } ?? false
-            let transition: MaskController.Transition = animates && !dragging && !dockChanged && !returningFromOverview && !popupMoving ? .animated : .instant
+            let transition: MaskController.Transition = animates && !dragging && !dockChanged && !returningFromOverview && !popupMoving && !reshaping ? .animated : .instant
             dockChanged = false
             returningFromOverview = false
             let underDock = dockArea.map { DockReveal.underDock(area: $0, holes: drawn.map(\.rect)) } ?? []

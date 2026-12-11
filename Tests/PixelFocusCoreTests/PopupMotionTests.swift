@@ -30,4 +30,13 @@ final class PopupMotionTests: XCTestCase {
         let lead = PopupMotion.leading([hole(900, 500, 200, 100)], previous: [hole(100, 100, 200, 100)])
         XCTAssertEqual(lead, [hole(900, 500, 200, 100)])
     }
+
+    /// Measured: TextEdit's document (500×400) and its Print sheet, expanding to 780×428 around it.
+    func testASheetGrowingIsReshapingASwitchIsNot() {
+        let doc = hole(500, 250, 500, 400), withSheet = hole(360, 250, 780, 467)
+        XCTAssertTrue(PopupMotion.isReshaping([doc], [withSheet]))
+        XCTAssertFalse(PopupMotion.isReshaping([doc], [doc]))
+        XCTAssertFalse(PopupMotion.isReshaping([doc], [hole(1100, 100, 500, 400)]), "another window")
+        XCTAssertFalse(PopupMotion.isReshaping([doc], [doc, hole(0, 0, 100, 100)]), "one more area")
+    }
 }

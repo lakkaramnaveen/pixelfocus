@@ -17,7 +17,19 @@ public enum PopupMotion {
             else { return e }
             let d = max(abs(e.rect.minX - p.rect.minX), abs(e.rect.minY - p.rect.minY),
                         abs(e.rect.maxX - p.rect.maxX), abs(e.rect.maxY - p.rect.maxY))
-            return Hole(rect: e.rect.insetBy(dx: -min(d, maxLead), dy: -min(d, maxLead)), isWindow: e.isWindow)
+            var led = e
+            led.rect = e.rect.insetBy(dx: -min(d, maxLead), dy: -min(d, maxLead))
+            return led
+        }
+    }
+
+    /// Whether the lit areas changed in place (the same windows growing or shrinking: a sheet
+    /// sliding out of its window, a Print sheet expanding), not a switch to other windows: each
+    /// overlaps the one it replaces by at least half the smaller of the two.
+    public static func isReshaping(_ old: [Hole], _ new: [Hole]) -> Bool {
+        guard !new.isEmpty, old.count == new.count, old != new else { return false }
+        return zip(old, new).allSatisfy { o, n in
+            area(o.rect.intersection(n.rect)) >= 0.5 * min(area(o.rect), area(n.rect))
         }
     }
 

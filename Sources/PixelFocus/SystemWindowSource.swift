@@ -71,10 +71,10 @@ struct SystemWindowSource: WindowSource {
     func onScreenWindows() -> [WindowInfo] { Self.snapshot().normal }
     func pictureInPictureWindows() -> [WindowInfo] { Self.snapshot().pictureInPicture }
     func floatingWindows() -> [WindowInfo] { Self.snapshot().floating }
-    func notificationBanners() -> [WindowInfo] {
+    func notificationBanners() -> [(window: WindowInfo, cornerRadius: CGFloat?)] {
         // Lit where they are, not their full-screen overlay.
         let s = Self.snapshot()
-        return s.overlays.isEmpty ? [] : NotificationBannerLocator.windows(in: s.overlays)
+        return s.overlays.isEmpty ? [] : NotificationBannerLocator.areas(in: s.overlays)
     }
     func systemDialogWindows() -> [WindowInfo] { Self.snapshot().systemDialogs }
     var systemOverviewShown: Bool { Self.snapshot().systemOverview }

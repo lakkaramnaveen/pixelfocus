@@ -45,9 +45,9 @@ public enum MaskLayout {
     public static func cornerPatches(screens: [ScreenInfo], holes: [Hole], radius: CGFloat,
                                      keepMenuBar: Bool) -> [CornerPatch] {
         holes.enumerated().flatMap { i, h -> [CornerPatch] in
-            guard h.isWindow else { return [] }
+            guard h.isWindow || h.cornerRadius != nil else { return [] }
             let others = holes.enumerated().filter { $0.offset != i }.map(\.element.rect)
-            return cornerPatches(screens: screens, hole: h.rect, radius: radius, keepMenuBar: keepMenuBar)
+            return cornerPatches(screens: screens, hole: h.rect, radius: h.isWindow ? radius : h.cornerRadius ?? 0, keepMenuBar: keepMenuBar)
                 .filter { p in !others.contains { $0.integral.intersects(p.rect) } }
         }
     }

@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup test sanitize build universal run smoke scenarios edge notifications popups latency spaces overview windows energy install uninstall icon clean soak
+.PHONY: help setup test sanitize build universal run smoke scenarios edge notifications popups memory latency spaces overview windows energy install uninstall icon clean soak
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36mmake %-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -44,6 +44,9 @@ latency: build ## How fast the black follows: app switch, ⌘`, shortcut and CLI
 
 notifications: build ## Notification banners: lit where they are, the rest stays black (~20 s, posts real notifications)
 	scripts/notifications.sh
+
+memory: build ## Works the app hard, then Apple's leaks (no leaks) and its memory footprint (settles) (~2 min)
+	scripts/memory.sh
 
 popups: build ## Dialogs and alerts of other apps and scripts: lit at once and while they animate (~20 s)
 	scripts/popups.sh

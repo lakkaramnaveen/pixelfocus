@@ -57,9 +57,16 @@ public enum Command: Equatable {
             URLComponents(string: "x:?" + q)?.queryItems?.first(where: { $0.name == "value" })?.value
         }
         self.init(name: name, value: value)
-        // Any web page can open a link (after one click on the browser's prompt): removing the
-        // login item and quitting stays a terminal command.
-        if self == .uninstall { return nil }
+        // Any web page can open a link (after one click on the browser's prompt), so a link never
+        // does what you'd want to agree to first: removing PixelFocus or its login item stays a
+        // terminal command; Deep Focus (locks you into one app, can turn Wi-Fi off) opens its
+        // window to start from; an update is checked for and offered, not installed.
+        switch self {
+        case .uninstall, .login: return nil
+        case .deepFocus(minutes: _?): self = .deepFocus(minutes: nil)
+        case .update(install: true): self = .update(install: false)
+        default: break
+        }
     }
 
     private init?(name: String, value: String?) {

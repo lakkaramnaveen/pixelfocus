@@ -105,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.evaluateAutomation()
             }.store(in: &cancellables)
 
+        CommandChannel.makeToken()   // before listening: commands without it are ignored
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(remoteCommand(_:)), name: Notify.name, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -477,8 +478,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// From the `pixelfocus` command or a second launch, with this launch's token (any other app
+    /// can post here too: see `CommandChannel`). Queries are answered on the name it asked for.
     @objc private func remoteCommand(_ n: Notification) {
-        guard let s = n.object as? String, let cmd = Command(arguments: [s]) else { return }
+        guard CommandChannel.isAuthorized(n), let s = n.object as? String, let cmd = Command(arguments: [s]) else { return }
+        if let text = queryText(cmd) {
+            if let reply = CommandChannel.replyName(n) {
+                DistributedNotificationCenter.default().postNotificationName(reply, object: text, userInfo: nil, deliverImmediately: true)
+            }
+            return
+        }
         handle(cmd)
     }
 
@@ -600,8 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .darkness(let d): settings.opacity = d
         case .autoVideo(let m): settings.autoVideo = m
         case .status, .doctor, .savings, .stats:
-            DistributedNotificationCenter.default().postNotificationName(
-                Notify.reply, object: queryText(command), userInfo: nil, deliverImmediately: true)
+            break   // answered by `remoteCommand` to the asker only, never broadcast
         case .quit: quit()
         case .uninstall:
             // Confirm first: removing the login item and then having the user keep focusing

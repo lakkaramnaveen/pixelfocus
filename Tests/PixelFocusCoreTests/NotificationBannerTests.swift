@@ -82,13 +82,15 @@ final class NotificationBannerTests: XCTestCase {
         src.windows = [page]
         src.frontmostPID = 10
         let snap = classify([RawWindow(id: 9, pid: 50, layer: 21, alpha: 1, frame: screen)])
-        let banner = WindowInfo(id: 9, pid: 50, frame: NotificationBanners.lane(of: CGRect(x: 1368, y: 1010, width: 344, height: 58), screens: [screen]))
+        let banner = WindowInfo(id: 9, pid: 50, frame: CGRect(x: 1368, y: 1010, width: 344, height: 58))
         XCTAssertTrue(snap.floating.isEmpty, "the overlay itself isn't a pop-up")
         src.banners = [banner]
+        src.bannerRadius = NotificationBanners.cornerRadius
         let r = HoleResolver(selfPID: 1).resolve(mode: .follow, source: src, previous: nil)
         XCTAssertEqual(r.holes.map(\.rect), [page.frame, banner.frame])
-        // Its row reaches the display's edge: lit without window corners (they cut into the banner's).
+        // With the banner's own corners, not a window's.
         XCTAssertEqual(r.holes.map(\.isWindow), [true, false])
+        XCTAssertEqual(r.holes.map(\.cornerRadius), [nil, NotificationBanners.cornerRadius])
         // In Deep Focus only allowed apps' pop-ups stay lit: banners stay hidden.
         let deep = HoleResolver(selfPID: 1, allowsPictureInPicture: { $0.pid == 10 }).resolve(mode: .follow, source: src, previous: nil)
         XCTAssertEqual(deep.holes.map(\.rect), [page.frame])
@@ -118,17 +120,50 @@ final class NotificationBannerLaneTests: XCTestCase {
     func testSlidingInCoversItsWholeWay() {
         let entering = CGRect(x: 1611, y: 1010, width: 344, height: 58)   // still past the edge
         let lane = NotificationBanners.lane(of: entering, screens: [screen])
-        XCTAssertEqual(lane, CGRect(x: 1728 - 344 - 24, y: 1010, width: 344 + 24, height: 58))
+        XCTAssertEqual(lane, CGRect(x: 1728 - 344 - 16, y: 1010, width: 344 + 16, height: 58))
         // Every position on its way in or out is inside it.
-        for x in stride(from: 1360.0, through: 1728.0, by: 8) {
+        for x in stride(from: 1368.0, through: 1728.0, by: 8) {
             let at = CGRect(x: x, y: 1010, width: 344, height: 58).intersection(screen)
             XCTAssertTrue(lane.contains(at), "\(x)")
         }
     }
 
-    func testAtRestItsLaneIsItPlusTheMargin() {
+    func testAtRestItsLaneStartsAtIt() {
         let resting = CGRect(x: 1368, y: 1010, width: 344, height: 58)
-        XCTAssertEqual(NotificationBanners.lane(of: resting, screens: [screen]), CGRect(x: 1360, y: 1010, width: 368, height: 58))
+        XCTAssertEqual(NotificationBanners.lane(of: resting, screens: [screen]), CGRect(x: 1368, y: 1010, width: 360, height: 58))
+    }
+
+    /// At rest the banner is lit as itself, Liquid Glass corners and all: no strip beside it, no
+    /// square corners showing the window behind (measured: card 1368,49 344×58, 16 pt from the edge).
+    func testAtRestTheCardWithItsCorners() {
+        let card = CGRect(x: 1368, y: 1010, width: 344, height: 58)
+        XCTAssertEqual(NotificationBanners.areas(of: .init(card: card), screens: [screen]),
+                       [.init(rect: card, cornerRadius: NotificationBanners.cornerRadius)])
+        // Sliding: its whole row from where it will rest, square.
+        let sliding = CGRect(x: 1500, y: 1010, width: 344, height: 58)
+        XCTAssertEqual(NotificationBanners.areas(of: .init(card: sliding), screens: [screen]),
+                       [.init(rect: CGRect(x: 1368, y: 1010, width: 360, height: 58))])
+    }
+
+    /// Hovered (measured, accessibility coordinates): the banner's frame takes in the close button.
+    func testHoveredTheCardAndItsCloseButton() {
+        let hovered = NotificationBanners.Node(subrole: "AXNotificationCenterBanner", frame: CGRect(x: 1362, y: 45, width: 350, height: 62), children: [
+            .init(subrole: "AXButton", frame: CGRect(x: 1638, y: 75, width: 64, height: 22)),   // Show
+            .init(subrole: "AXButton", frame: CGRect(x: 1362, y: 45, width: 20, height: 20)),   // Close
+        ])
+        let b = NotificationBanners.banners(in: [hovered])
+        XCTAssertEqual(b, [.init(card: CGRect(x: 1368, y: 49, width: 344, height: 58), closeButton: CGRect(x: 1362, y: 45, width: 20, height: 20))])
+        let plain = NotificationBanners.Node(subrole: "AXNotificationCenterBanner", frame: CGRect(x: 1368, y: 49, width: 344, height: 58))
+        XCTAssertEqual(NotificationBanners.banners(in: [plain]), [.init(card: plain.frame)])
+        let appKit = NotificationBanners.Banner(card: NotificationBanners.toAppKit(b[0].card, primaryHeight: 1117),
+                                                closeButton: NotificationBanners.toAppKit(b[0].closeButton!, primaryHeight: 1117))
+        let areas = NotificationBanners.areas(of: appKit, screens: [screen])
+        XCTAssertEqual(areas.map(\.cornerRadius), [NotificationBanners.cornerRadius, nil])
+        // The close button's own corner patch is dropped where it overlaps the card; the card keeps
+        // the three corners the button doesn't touch.
+        let holes = areas.map { Hole(rect: $0.rect, isWindow: false, cornerRadius: $0.cornerRadius) }
+        let patches = MaskLayout.cornerPatches(screens: [ScreenInfo(frame: screen, menuBarHeight: 33)], holes: holes, radius: 10, keepMenuBar: false)
+        XCTAssertEqual(Set(patches.map(\.corner)).count, 3)
     }
 
     func testOnASecondDisplay() {
@@ -136,7 +171,7 @@ final class NotificationBannerLaneTests: XCTestCase {
         let entering = CGRect(x: 4200, y: 1100, width: 344, height: 58)
         let lane = NotificationBanners.lane(of: entering, screens: [screen, right])
         XCTAssertEqual(lane.maxX, right.maxX)
-        XCTAssertEqual(lane.minX, right.maxX - 344 - 24)
+        XCTAssertEqual(lane.minX, right.maxX - 344 - 16)
         // Off every display: as it is.
         let nowhere = CGRect(x: -900, y: 5000, width: 344, height: 58)
         XCTAssertEqual(NotificationBanners.lane(of: nowhere, screens: [screen, right]), nowhere)

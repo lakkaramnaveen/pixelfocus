@@ -7,6 +7,11 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 APP="${1:-build/PixelFocus.app}"
 APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"   # open -a needs an absolute path
+# The installed copy: test a copy of it, so it's restarted afterwards like any running copy
+# (tested in place, it was left not running).
+if [[ "$APP" == /Applications/* || "$APP" == "$HOME/Applications/"* ]]; then
+  COPY=$(mktemp -d); ditto "$APP" "$COPY/PixelFocus.app"; APP="$COPY/PixelFocus.app"
+fi
 BIN="$APP/Contents/MacOS/PixelFocus"
 PASS=0; FAIL=0
 
@@ -46,7 +51,9 @@ pkill -x PixelFocus; sleep 0.5
 PREFS_BACKUP=$(mktemp)
 defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
 [[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -data "$SESSION_BEFORE" "$PREFS_BACKUP"
-trap 'pkill -x PixelFocus 2>/dev/null; defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
+# Wait for the test copy to be gone first: its last write (the session, cleared as it quits)
+# could otherwise land after the restore, and your copy would come back off.
+trap 'pkill -x PixelFocus 2>/dev/null; for _ in $(seq 1 30); do pgrep -x PixelFocus >/dev/null || break; sleep 0.1; done; pkill -9 -x PixelFocus 2>/dev/null; defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "${COPY:-}" ]] && rm -rf "$COPY"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
 trap 'exit 130' INT TERM; trap '' PIPE   # the EXIT cleanup runs however it ends
 defaults write com.pixelfocus.app hasOnboarded -bool true   # skip welcome window
 defaults write com.pixelfocus.app autoVideo -string off      # deterministic: no automation
@@ -57,54 +64,62 @@ check "version"            "$(cat VERSION)" "$("$BIN" --version)"
 check "status when stopped" "not running"   "$("$BIN" status)"
 check "stats when stopped"  "Today:"        "$("$BIN" stats | head -1 | cut -c1-6)"
 
-"$BIN" on >/dev/null; sleep 2.5          # launches the app with the command
+# wait_for <status> [tries]: until the status reads that (every 50 ms, up to 2 s), not a fixed sleep.
+wait_for() { for _ in $(seq 1 "${2:-40}"); do [[ "$("$BIN" status 2>/dev/null)" == "$1" ]] && return; sleep 0.05; done; }
+"$BIN" on >/dev/null; wait_for "on (follow)" 100   # launches the app with the command
 check "launch + on"        "on (follow)"    "$("$BIN" status)"
 [[ "$(panes)" -ge 1 ]] && check "mask panes shown" ok ok || check "mask panes shown" ">=1" "$(panes)"
 
-"$BIN" pin >/dev/null; sleep 0.5
+"$BIN" pin >/dev/null; wait_for "on (pin)" 10
 S=$("$BIN" status)
 # Pin needs a focused non-PixelFocus window; either outcome is valid in CI-less GUI sessions.
 [[ "$S" == "on (pin)" || "$S" == "on (follow)" ]] && check "pin" ok ok || check "pin" "on (pin)" "$S"
 
-"$BIN" follow >/dev/null; sleep 0.5
+"$BIN" follow >/dev/null; wait_for "on (follow)"
 check "follow"             "on (follow)"    "$("$BIN" status)"
 
-"$BIN" toggle >/dev/null; sleep 0.5
+"$BIN" toggle >/dev/null; wait_for off
 check "toggle off"         "off"            "$("$BIN" status)"
 check "mask panes hidden"  "0"              "$(panes)"
 
-"$BIN" toggle >/dev/null; sleep 0.5
+"$BIN" toggle >/dev/null; wait_for "on (follow)"
 check "toggle on"          "on (follow)"    "$("$BIN" status)"
+# Another app posting a command (no token: see CommandChannel) must be ignored.
+osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("com.pixelfocus.command", "off", $(), true)' >/dev/null 2>&1
+sleep 0.4
+check "a command from another app is ignored" "on (follow)" "$("$BIN" status)"
 check "stats from the app"  "4"              "$("$BIN" stats | grep -cE '^(Today|Streak|Last 7 days|Last 30 days):')"
 
-"$BIN" darkness 80 >/dev/null; sleep 0.5
+"$BIN" darkness 80 >/dev/null
+for _ in $(seq 1 40); do [[ "$(defaults read com.pixelfocus.app opacity 2>/dev/null)" == 0.8 ]] && break; sleep 0.05; done
 check "darkness 80"        "0.8"            "$(defaults read com.pixelfocus.app opacity)"
 check "darkness out of range rejected" "2" "$("$BIN" darkness 20 >/dev/null 2>&1; echo $?)"
 defaults write com.pixelfocus.app opacity -float 1
 
-open -g -a "$APP" "pixelfocus://off"; sleep 1
+open -g -a "$APP" "pixelfocus://off"; wait_for off
 check "URL scheme off"     "off"            "$("$BIN" status)"
-open -g -a "$APP" "pixelfocus://on"; sleep 1
+open -g -a "$APP" "pixelfocus://on"; wait_for "on (follow)"
 check "URL scheme on"      "on (follow)"    "$("$BIN" status)"
-"$BIN" off >/dev/null; sleep 0.5
+"$BIN" off >/dev/null; wait_for off
 
 # Timed focus: on <minutes> shows the time left; any off ends it.
-"$BIN" on 25 >/dev/null; sleep 0.7
+"$BIN" on 25 >/dev/null; wait_for "on (follow) · 25 min left"
 check "on 25 (timed)"      "on (follow) · 25 min left" "$("$BIN" status)"
-"$BIN" off >/dev/null; sleep 0.5; "$BIN" on >/dev/null; sleep 0.5
+"$BIN" off >/dev/null; wait_for off; "$BIN" on >/dev/null; wait_for "on (follow)"
 check "off ends the timer" "on (follow)"    "$("$BIN" status)"
 check "on 0 rejected (exit 2)" "2"          "$("$BIN" on 0 >/dev/null 2>&1; echo $?)"
-"$BIN" off >/dev/null; sleep 0.5
+"$BIN" off >/dev/null; wait_for off
 
 # Deep Focus (Wi-Fi left alone): blocks turning off, ends cleanly, restores the previous state.
 defaults write com.pixelfocus.app deepFocusWiFiOff -bool false
-"$BIN" deep-focus 5 >/dev/null; sleep 1
+"$BIN" deep-focus 5 >/dev/null
+for _ in $(seq 1 40); do [[ "$("$BIN" status)" == *"deep focus"* ]] && break; sleep 0.05; done
 S=$("$BIN" status)
 [[ "$S" == *"deep focus"* ]] && check "deep focus starts" ok ok || check "deep focus starts" "…deep focus…" "$S"
-"$BIN" off >/dev/null; sleep 0.5
+"$BIN" off >/dev/null; sleep 0.3   # refused: nothing to wait for
 S=$("$BIN" status)
 [[ "$S" == *"deep focus"* ]] && check "off refused during deep focus" ok ok || check "off refused during deep focus" "…deep focus…" "$S"
-"$BIN" deep-focus end >/dev/null; sleep 1
+"$BIN" deep-focus end >/dev/null; wait_for off
 check "deep focus ends, focus back off" "off" "$("$BIN" status)"
 defaults delete com.pixelfocus.app deepFocusWiFiOff 2>/dev/null || true
 
@@ -131,7 +146,7 @@ else
   echo "  - video automation skipped (no video playing)"
 fi
 
-"$BIN" quit >/dev/null; sleep 1
+"$BIN" quit >/dev/null; wait_for "not running"
 check "quit"               "not running"    "$("$BIN" status)"
 check "unknown command exits 2" "2" "$("$BIN" bogus >/dev/null 2>&1; echo $?)"
 # Regression (1.9.0): empty or ":"-only commands used to crash the parser.

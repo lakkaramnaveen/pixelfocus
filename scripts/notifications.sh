@@ -46,7 +46,11 @@ defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
 MOUSE=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var p=$.NSEvent.mouseLocation; Math.round(p.x)+" "+Math.round(p.y)')
 cleanup() {
   "$B" quit >/dev/null 2>&1; sleep 0.5; pkill -f "$B" 2>/dev/null
+  # Gone before the preferences are put back: a copy still quitting writes its (cleared) session.
+  for _ in $(seq 1 30); do pgrep -f "$B" >/dev/null || break; sleep 0.1; done; pkill -9 -f "$B" 2>/dev/null
   osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
+  # Ours (each test refuses to start with TextEdit open): a sheet left up can block quitting.
+  for _ in $(seq 1 20); do pgrep -x TextEdit >/dev/null || break; sleep 0.1; done; pkill -x TextEdit 2>/dev/null
   defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null
   [[ -n "$RUNNING" ]] && open -g "$RUNNING"
   "$H" activate "$TERMAPP" >/dev/null 2>&1

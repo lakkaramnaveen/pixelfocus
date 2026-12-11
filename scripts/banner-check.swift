@@ -19,6 +19,15 @@ func banners() -> [AXUIElement] {
     for w in attr(AXUIElementCreateApplication(nc), kAXWindowsAttribute) as? [AXUIElement] ?? [] { f(w, 0) }
     return out
 }
+/// Whether pane `r` blacks out `p`. A corner-rounding pane (a small square at a lit area's corner)
+/// is black only outside its quarter circle, centred on its corner nearest `around`'s centre.
+func black(_ r: CGRect, _ p: CGPoint, around: CGRect) -> Bool {
+    guard r.contains(p) else { return false }
+    guard r.width <= 40, r.height <= 40, abs(r.width - r.height) < 1 else { return true }
+    let corners = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)]
+    let o = corners.min { hypot($0.x - around.midX, $0.y - around.midY) < hypot($1.x - around.midX, $1.y - around.midY) }!
+    return hypot(p.x - o.x, p.y - o.y) > r.width
+}
 let screen = CGRect(origin: .zero, size: NSScreen.screens[0].frame.size)
 let apps = CommandLine.arguments.dropFirst()
 for (i, a) in apps.enumerated() {
@@ -35,7 +44,7 @@ while Date().timeIntervalSince(t0) < 6 {
         let r = b.insetBy(dx: 6, dy: 6)
         for fx in [0.0, 0.5, 1.0] { for fy in [0.0, 0.5, 1.0] {
             let p = CGPoint(x: r.minX + r.width * fx, y: r.minY + r.height * fy)
-            if ps.contains(where: { $0.contains(p) }) { hit = true; if firstNote.isEmpty { firstNote = "at \(Int(Date().timeIntervalSince(t0) * 1000)) ms: banner \(Int(b.minX)),\(Int(b.minY)) \(Int(b.width))x\(Int(b.height)) black at \(Int(p.x)),\(Int(p.y))" } }
+            if ps.contains(where: { black($0, p, around: b) }) { hit = true; if firstNote.isEmpty { firstNote = "at \(Int(Date().timeIntervalSince(t0) * 1000)) ms: banner \(Int(b.minX)),\(Int(b.minY)) \(Int(b.width))x\(Int(b.height)) black at \(Int(p.x)),\(Int(p.y))" } }
         } }
     }
     if hit { black += 20 }

@@ -47,12 +47,75 @@ public enum NotificationBanners {
         CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
     }
 
-    /// A banner slides in from the display's right edge and back out (on macOS 27 it's past the
-    /// edge, x 1611 of a 1728-wide display, for the first ~0.3 s), and its position is read a moment
-    /// before it's drawn (cached up to `maxAge`): lit where it was, part of it was black the whole
-    /// way in and out (measured: ~1 s per banner). So the banner's row is lit from where it comes
-    /// to rest (`restMargin` from the edge) out to the edge, which covers it all along the way.
-    public static let restMargin: CGFloat = 24
+    /// What's lit for a banner: an area, and the radius of its rounded corners (nil: square).
+    public struct Area: Equatable {
+        public var rect: CGRect
+        public var cornerRadius: CGFloat?
+        public init(rect: CGRect, cornerRadius: CGFloat? = nil) { self.rect = rect; self.cornerRadius = cornerRadius }
+    }
+
+    /// A banner, in accessibility coordinates: its card, and its close button while hovered.
+    public struct Banner: Equatable {
+        public var card: CGRect
+        public var closeButton: CGRect?
+        public init(card: CGRect, closeButton: CGRect? = nil) { self.card = card; self.closeButton = closeButton }
+    }
+
+    /// Measured (macOS 26/27, Liquid Glass): hovering a banner shows a close button on its top-left
+    /// corner, a 20×20 circle at the card's corner less (6, 4), and the banner's frame grows to take
+    /// it in (1368,49 344×58 → 1362,45 350×62). The card is what's under that frame without it.
+    public static let closeButtonOffset = CGSize(width: 6, height: 4)
+
+    /// The banners in Notification Center's windows (see `frames`): each one's card, and its close
+    /// button if shown (a button child ≤ 32 pt at the frame's top-left corner; buttons are its only
+    /// children the locator reads).
+    public static func banners(in windows: [Node]) -> [Banner] {
+        var out: [Banner] = []
+        func walk(_ n: Node, _ depth: Int) {
+            if let s = n.subrole, s.hasPrefix("AXNotificationCenter"),
+               n.frame.width >= minSize.width, n.frame.height >= minSize.height {
+                let close = n.children.first {
+                    $0.subrole == "AXButton" && $0.frame.width <= 32 && $0.frame.height <= 32
+                        && abs($0.frame.minX - n.frame.minX) <= 2 && abs($0.frame.minY - n.frame.minY) <= 2
+                }?.frame
+                var card = n.frame
+                if let c = close {
+                    let x = c.minX + closeButtonOffset.width, y = c.minY + closeButtonOffset.height
+                    card = CGRect(x: x, y: y, width: n.frame.maxX - x, height: n.frame.maxY - y)
+                }
+                out.append(Banner(card: card, closeButton: close))
+                return
+            }
+            guard depth < maxDepth else { return }
+            n.children.forEach { walk($0, depth + 1) }
+        }
+        windows.forEach { walk($0, 0) }
+        return out
+    }
+
+    /// Liquid Glass banners' corner radius (measured from a screenshot: the card's corner follows a
+    /// circle of 19–20 pt; a little less, so the black never cuts into the glass).
+    public static let cornerRadius: CGFloat = 18
+    /// Where a banner rests: its right edge this far from the display's (measured: 16 pt).
+    public static let restMargin: CGFloat = 16
+
+    /// What to light for a banner (AppKit coordinates). At rest, the card itself with its rounded
+    /// corners, and its close button. While it slides in or out (its right edge isn't where it
+    /// rests), its row out to the display's edge (`lane`): its position is read a moment before
+    /// it's drawn, and lit where it was, part of it was black all the way in and out.
+    public static func areas(of banner: Banner, screens: [CGRect]) -> [Area] {
+        let card = banner.card
+        let close = banner.closeButton.map { Area(rect: $0) }
+        guard let screen = screens.max(by: { overlapX($0, card) < overlapX($1, card) }),
+              overlapX(screen, card) > 0 else { return [Area(rect: card)] + (close.map { [$0] } ?? []) }
+        if abs(card.maxX - (screen.maxX - restMargin)) <= 1.5 {
+            return [Area(rect: card, cornerRadius: cornerRadius)] + (close.map { [$0] } ?? [])
+        }
+        return [Area(rect: lane(of: card, screens: [screen]))] + (close.map { [$0] } ?? [])
+    }
+
+    /// A banner's row, from where it comes to rest (`restMargin` from the edge) out to the edge,
+    /// which covers it all the way in and out.
     public static func lane(of banner: CGRect, screens: [CGRect]) -> CGRect {
         guard let screen = screens.max(by: { overlapX($0, banner) < overlapX($1, banner) }),
               overlapX(screen, banner) > 0 else { return banner }

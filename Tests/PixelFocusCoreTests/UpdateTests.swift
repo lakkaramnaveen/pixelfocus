@@ -64,6 +64,10 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(Command(arguments: ["update:install"]), .update(install: true))
         XCTAssertNil(Command(arguments: ["update", "bogus"]))
         XCTAssertEqual(Command(url: URL(string: "pixelfocus://update")!), .update(install: false))
+        // A link checks and asks; it never installs without asking. Nor does it touch the login item.
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://update?value=install")!), .update(install: false))
+        XCTAssertNil(Command(url: URL(string: "pixelfocus://login?value=off")!))
+        XCTAssertNil(Command(url: URL(string: "pixelfocus://uninstall")!))
         for c: Command in [.update(install: false), .update(install: true)] {
             XCTAssertEqual(Command(arguments: [c.wireValue]), c)
         }

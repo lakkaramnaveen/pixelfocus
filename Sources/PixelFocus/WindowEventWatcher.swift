@@ -40,6 +40,9 @@ final class WindowEventWatcher {
         kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification, kAXWindowCreatedNotification,
         kAXWindowMovedNotification, kAXWindowResizedNotification,
         kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
+        // A sheet (Save, Print) is a window of its own, but announced only as a sheet; a Print
+        // sheet is wider than a small document, so what sticks out stayed black until a poll.
+        kAXSheetCreatedNotification, kAXDrawerCreatedNotification,
     ]
 
     /// The app we were asked to watch, even if it couldn't be watched yet (still launching, or
@@ -178,8 +181,10 @@ final class WindowEventWatcher {
     /// change, so the first refresh may see nothing new: look again a few times after the last
     /// event of a burst. Early first: measured with ⌘` in TextEdit, the new order shows ~4 ms after
     /// the announcement, and with 25 ms as the first look the black moved ~28 ms after it; with
-    /// 6 and 12 ms, ~10. (Each look is one window-server query, ~0.5 ms.)
-    static let settleDelays: [TimeInterval] = [0.006, 0.012, 0.025, 0.06, 0.12]
+    /// 6 and 12 ms, ~10. Sheets and panels animate in for longer (a Print sheet: lit ~450 ms after
+    /// it appeared, at the next poll): a few later looks too. (Each look is one window-server
+    /// query, ~0.5 ms, and only after a burst's last event.)
+    static let settleDelays: [TimeInterval] = [0.006, 0.012, 0.025, 0.06, 0.12, 0.2, 0.3, 0.45]
     private var settleTimers: [Timer] = []
 
     private var burstMoved = false
