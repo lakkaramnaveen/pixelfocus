@@ -54,3 +54,19 @@ final class SystemOverviewTests: XCTestCase {
         XCTAssertFalse(classify([]).systemOverview)
     }
 }
+
+/// Right-clicking a Dock icon: DockHelper's highlight behind the icon was lit as a pop-up, so the
+/// window behind showed through the black under the Dock. Windows as measured (macOS 27).
+final class DockMenuTests: XCTestCase {
+    func testTheDockMenuHighlightIsNotLit() {
+        let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        let raw = [RawWindow(id: 1, pid: 40, layer: 101, alpha: 1, frame: CGRect(x: 484, y: 591, width: 179, height: 453)),
+                   RawWindow(id: 2, pid: 41, layer: 20, alpha: 1, frame: screen),
+                   RawWindow(id: 3, pid: 40, layer: 3, alpha: 1, frame: CGRect(x: 496, y: 1044, width: 56, height: 68))]
+        let s = WindowSnapshot.classify(raw, screens: [screen], selfPID: 1, maskLayer: 26,
+                                        bundleID: { [40: "com.apple.dock.helper", 41: "com.apple.dock"][$0] })
+        XCTAssertTrue(s.floating.isEmpty, "\(s.floating)")
+        XCTAssertTrue(s.overlays.isEmpty)
+        XCTAssertFalse(s.systemOverview)
+    }
+}

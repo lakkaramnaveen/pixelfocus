@@ -68,7 +68,10 @@ public enum SystemDialogs {
         "com.apple.bluetoothUIServer",             // Bluetooth pairing
     ]
     /// Apps whose floating windows are part of the system chrome, not pop-ups to light.
-    public static let floatingExcluded: Set<String> = ["com.apple.dock", "com.apple.WindowManager"]
+    /// DockHelper draws the highlight behind a Dock icon you right-click (layer 3, 56×68 measured
+    /// on macOS 27) while its menu is up: lit, it opened a hole in the black under the Dock and the
+    /// window behind showed through. (Its menu is above the black anyway: layer 101.)
+    public static let floatingExcluded: Set<String> = ["com.apple.dock", "com.apple.dock.helper", "com.apple.WindowManager"]
     /// Smallest floating window worth lighting (status items and hairlines are smaller).
     public static let minSize = CGSize(width: 40, height: 40)
 }
