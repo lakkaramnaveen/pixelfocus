@@ -43,7 +43,7 @@ public struct WindowSnapshot: Equatable {
     public static let minNormalSide: CGFloat = 40
 
     public static func classify(_ raw: [RawWindow], screens: [CGRect], selfPID: Int32, maskLayer: Int,
-                                bundleID: (Int32) -> String?) -> WindowSnapshot {
+                                bundleID: (Int32) -> String?, isApp: (Int32) -> Bool = { _ in false }) -> WindowSnapshot {
         var s = WindowSnapshot()
         let below = 0..<maskLayer
         for w in raw where below.contains(w.layer) && w.alpha >= 0.05 {
@@ -62,7 +62,10 @@ public struct WindowSnapshot: Equatable {
             if w.layer >= SystemOverview.minLayer, bundle == SystemOverview.bundleID, coversDisplay(w.frame, screens: screens) {
                 s.systemOverview = true
             }
-            if w.layer > 0, w.pid != selfPID, let b = bundle, !SystemDialogs.floatingExcluded.contains(b) {
+            // An app without a bundle id (osascript's `display dialog`, a Python or Java tool's
+            // window) is still an app whose dialog must be seen; the window server's own windows
+            // (the menu bar's backing) belong to no app.
+            if w.layer > 0, w.pid != selfPID, let b = bundle ?? (isApp(w.pid) ? "" : nil), !SystemDialogs.floatingExcluded.contains(b) {
                 if coversDisplay(w.frame, screens: screens) { s.overlays.append(w.info) } else { s.floating.append(w.info) }
             }
             if let b = bundle, SystemDialogs.bundleIDs.contains(b) {

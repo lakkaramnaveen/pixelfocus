@@ -55,6 +55,12 @@ final class FocusController {
     var stepsAsideForOverview: () -> Bool = { true }
     /// The black is hidden for a system overview (see `refresh`).
     private var overviewHidden = false
+    /// Looks after an app comes forward (see the activation handler), and which switch they're for.
+    /// Every 25 ms for half a second: an alert zooming in counts once it's 40 pt across, ~160 ms
+    /// after its app comes forward (measured), and is followed frame by frame from then on.
+    /// (Each look is a window-list query and a resolve: well under 1 ms.)
+    static let activationSettleDelays: [TimeInterval] = stride(from: 0.025, through: 0.5, by: 0.025).map { $0 }
+    private var activationGeneration = 0
     /// After an overview closes; its windows take up to ~1.4 s to land (measured: Show Desktop
     /// ended by bringing an app forward).
     static let overviewSettleDelays: [TimeInterval] = [0.05, 0.12, 0.25, 0.4, 0.6, 0.8, 1.05, 1.5]
@@ -146,8 +152,21 @@ final class FocusController {
             tokens.append(c.addObserver(forName: n, object: nil, queue: .main) { _ in f() })
         }
         on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in
-            self?.invalidate()        // light the new app first: watching it talks to the app
-            self?.watchFrontApp()
+            guard let self else { return }
+            self.invalidate()        // light the new app first: watching it talks to the app
+            self.watchFrontApp()
+            // An app often shows its window a moment after it comes forward (a script's dialog,
+            // measured: 100–300 ms), before its window events are being watched: look again
+            // instead of waiting for the next poll (up to 250 ms). A newer switch replaces these.
+            self.activationGeneration &+= 1
+            let generation = self.activationGeneration
+            for d in Self.activationSettleDelays {
+                DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                    guard let self, self.isActive, generation == self.activationGeneration else { return }
+                    SystemWindowSource.invalidateSnapshot()
+                    self.refresh()
+                }
+            }
         }
         on(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.invalidate() }
         on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplaysAsleep(true) }
@@ -427,16 +446,27 @@ final class FocusController {
         }
 
         if result.holes != holes || needsApply {
+            // Pop-ups, banners and dialogs (after the mode's own areas). One that's new or changing
+            // is usually animating in (an alert zooms from a few points to full size over ~400 ms):
+            // follow it frame by frame, without the slide, until it settles.
+            let extras = Array(result.holes.suffix(result.extraCount))
+            let popupMoving = extras != lastExtras && !extras.isEmpty
+            // Lit with a margin of its last step, so the next frame's growth isn't black until seen.
+            let lead = popupMoving ? PopupMotion.leading(extras, previous: lastExtras) : extras
+            popupLeading = lead != extras
+            lastExtras = extras
+            if popupMoving { schedulePopupFollow() }
             holes = result.holes
             needsApply = false
             lastChange = now
             let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly)
             let keepMenuBar = settings.keepMenuBar || forceMenuBar
-            let lit = holes.map(\.rect) + (dockArea.map { [$0] } ?? [])
+            let drawn = Array(holes.dropLast(result.extraCount)) + lead
+            let lit = drawn.map(\.rect) + (dockArea.map { [$0] } ?? [])
             let rects = MaskLayout.rects(screens: screens, holes: lit, keepMenuBar: keepMenuBar)
             // Round corners only for areas that are whole windows (not crops or video players).
             let corners = settings.roundCorners
-                ? MaskLayout.cornerPatches(screens: screens, holes: holes,
+                ? MaskLayout.cornerPatches(screens: screens, holes: drawn,
                                            radius: Self.windowCornerRadius + CGFloat(settings.padding),
                                            keepMenuBar: keepMenuBar)
                     .filter { c in dockArea.map { !$0.intersects(c.rect) } ?? true }
@@ -444,10 +474,10 @@ final class FocusController {
             // Slide on window switches and scrolls; never while a window is being dragged or
             // resized (the hole must stick to it), nor while the Dock comes and goes.
             let dragging = lastDrag.map { now - $0 < policy.interactionWindow } ?? false
-            let transition: MaskController.Transition = animates && !dragging && !dockChanged && !returningFromOverview ? .animated : .instant
+            let transition: MaskController.Transition = animates && !dragging && !dockChanged && !returningFromOverview && !popupMoving ? .animated : .instant
             dockChanged = false
             returningFromOverview = false
-            let underDock = dockArea.map { DockReveal.underDock(area: $0, holes: holes.map(\.rect)) } ?? []
+            let underDock = dockArea.map { DockReveal.underDock(area: $0, holes: drawn.map(\.rect)) } ?? []
             mask.apply(rects: rects, corners: corners, underDock: underDock, opacity: CGFloat(opacity),
                        blockClicks: settings.blockClicks, transition: transition)
             appliedRects = rects
@@ -456,6 +486,25 @@ final class FocusController {
     }
 
     private var dockChanged = false
+    private var lastExtras: [Hole] = []
+    /// The pop-ups are drawn with a leading margin (see `PopupMotion.leading`).
+    private var popupLeading = false
+    private var popupFollow: DispatchWorkItem?
+    /// About one display frame: a pop-up animating in is followed at this pace.
+    static let popupFollowInterval: TimeInterval = 1.0 / 60
+
+    private func schedulePopupFollow() {
+        guard popupFollow == nil else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.popupFollow = nil
+            if self.popupLeading { self.needsApply = true }   // settled: drop the margin
+            SystemWindowSource.invalidateSnapshot()
+            self.refresh()
+        }
+        popupFollow = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.popupFollowInterval, execute: w)
+    }
 
     /// Hot strips at the Dock's edge while the blackout is showing and the setting is on.
     private func syncDock() {

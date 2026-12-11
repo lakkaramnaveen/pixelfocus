@@ -34,7 +34,7 @@ struct SystemWindowSource: WindowSource {
         let primaryHeight = screens.first?.height ?? 0
         let raw = list.compactMap { Self.raw($0, primaryHeight: primaryHeight) }
         let snap = WindowSnapshot.classify(raw, screens: screens, selfPID: getpid(),
-                                           maskLayer: Levels.mask.rawValue, bundleID: bundleID)
+                                           maskLayer: Levels.mask.rawValue, bundleID: bundleID, isApp: isApp)
         lock.lock(); cached = (now, snap); lock.unlock()
         return snap
     }
@@ -49,11 +49,23 @@ struct SystemWindowSource: WindowSource {
     static func bundleID(_ pid: pid_t) -> String? {
         let now = ProcessInfo.processInfo.systemUptime
         bundleLock.lock(); defer { bundleLock.unlock() }
-        if now - bundlesSince > 60 || bundles.count > 500 { bundles.removeAll(); bundlesSince = now }
+        if now - bundlesSince > 60 || bundles.count > 500 { bundles.removeAll(); apps.removeAll(); bundlesSince = now }
         if let b = bundles[pid] { return b }
         let b = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
         bundles[pid] = .some(b)
         return b
+    }
+
+    /// Whether `pid` is an app (has a running-application entry), bundle id or not. Cached like
+    /// `bundleID`; asked only for windows above layer 0 without a bundle id.
+    private static var apps: [pid_t: Bool] = [:]
+    static func isApp(_ pid: pid_t) -> Bool {
+        bundleLock.lock(); defer { bundleLock.unlock() }
+        if apps.count > 200 { apps.removeAll() }
+        if let a = apps[pid] { return a }
+        let a = NSRunningApplication(processIdentifier: pid) != nil
+        apps[pid] = a
+        return a
     }
 
     func onScreenWindows() -> [WindowInfo] { Self.snapshot().normal }

@@ -24,6 +24,15 @@ fi
 H="$TMP/edge-helper"
 source scripts/tool.sh
 tool edge-helper "$H" || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
+tool banner-check "$TMP/banner-check" || { echo "could not compile scripts/banner-check.swift"; exit 1; }
+# banner <where>: a notification banner arrives; all of it lit while it's up (≤ 60 ms: one look or two
+# as it first slides in), the window stays lit.
+banner() {
+  local partly n; read -r partly n < <("$TMP/banner-check" - 2>"$TMP/banner-why")
+  if (( n >= 1 && partly <= 60 )); then ok "$1: the banner lit while it was up (partly black $partly ms)"
+  elif (( n == 0 )); then bad "$1: no banner came (Do Not Disturb or a Focus on?)"
+  else bad "$1: part of the banner black for $partly ms ($(cat "$TMP/banner-why"))"; fi
+}
 case "${TERM_PROGRAM:-}" in
   Apple_Terminal) TERMAPP=Terminal ;; iTerm.app) TERMAPP=iTerm2 ;; *) TERMAPP=Finder ;;
 esac
@@ -102,6 +111,8 @@ fullscreen true; sleep 1.5   # the animation
 FULL=$("$H" check | awk '{print $2, $3, $4}')
 [[ "$FULL" == TextEdit\ 0,* ]] && ok "the document is full screen ($FULL)" || bad "not full screen: $FULL"
 settle "full-screen window lit" 1500 "$FULL"
+banner "full screen"
+settle "full-screen window lit after the banner" 300 "$FULL"
 echo "2. ⌃← to the desktop, ⌃→ back"
 "$H" key 123 ta; sleep 1.0    # the slide between Spaces
 settle "on the desktop: the app in front there is lit" 800 "*"
@@ -111,6 +122,7 @@ settle "full-screen Space again" 800 "$FULL"
 echo "3. Leaving full screen"
 fullscreen false; sleep 1.8
 settle "document lit again, back in place" 1500 "$DOC"
+banner "on the desktop"
 
 echo "4. Native tabs (⌃Tab)"
 osascript -e 'tell application "TextEdit" to make new document' >/dev/null; sleep 0.6
