@@ -54,7 +54,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Lifecycle
 
+    /// SIGTERM (launchd stopping the login agent, `kill`, `pkill`) quits like the menu's Quit: by
+    /// default the process just died, skipping `applicationWillTerminate`, so a Deep Focus session
+    /// left its apps hidden and Wi-Fi off.
+    private var terminationSignal: DispatchSourceSignal?
+
     func applicationDidFinishLaunching(_ note: Notification) {
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { NSApp.terminate(nil) }
+        term.resume()
+        terminationSignal = term
         menu = StatusMenu(app: self)
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }

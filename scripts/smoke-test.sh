@@ -146,6 +146,20 @@ else
   echo "  - video automation skipped (no video playing)"
 fi
 
+# Stopped by a signal (launchd stopping the login agent, `kill`) during Deep Focus: it must still
+# end it properly, so the apps it hid come back (and Wi-Fi would be turned back on).
+hidden_apps() { osascript -l JavaScript -e 'ObjC.import("AppKit"); var a=$.NSWorkspace.sharedWorkspace.runningApplications, o=[]; for (var i=0;i<a.count;i++){var x=a.objectAtIndex(i); if (x.activationPolicy==0 && x.hidden) o.push(ObjC.unwrap(x.localizedName));} o.sort().join(",")'; }
+HIDDEN_BEFORE=$(hidden_apps)
+defaults write com.pixelfocus.app deepFocusWiFiOff -bool false
+"$BIN" deep-focus 5 >/dev/null
+for _ in $(seq 1 40); do [[ "$("$BIN" status)" == *"deep focus"* ]] && break; sleep 0.05; done
+sleep 0.5
+echo "  (hidden by Deep Focus: $(hidden_apps))"
+kill -TERM "$(pgrep -f "$BIN" | head -1)" 2>/dev/null
+for _ in $(seq 1 40); do pgrep -f "$BIN" >/dev/null || break; sleep 0.1; done
+sleep 0.3
+check "SIGTERM during Deep Focus: hidden apps back" "$HIDDEN_BEFORE" "$(hidden_apps)"
+defaults delete com.pixelfocus.app deepFocusWiFiOff 2>/dev/null || true
 "$BIN" quit >/dev/null; wait_for "not running"
 check "quit"               "not running"    "$("$BIN" status)"
 check "unknown command exits 2" "2" "$("$BIN" bogus >/dev/null 2>&1; echo $?)"
