@@ -187,6 +187,14 @@ public struct HoleResolver {
             r.holes.append(Hole(rect: rect, isWindow: true))
             r.extraCount += 1
         }
+        // Notification banners (in Deep Focus, not Notification Center's: they stay dark). Their
+        // rows reach the display's edge, wider than the banner: no window corners on them, which
+        // only cut into the banner's own.
+        for w in source.notificationBanners().filter(allowsPictureInPicture) where w.pid != selfPID {
+            guard !r.holes.contains(where: { $0.rect.contains(w.frame) }) else { continue }
+            r.holes.append(Hole(rect: w.frame, isWindow: false))
+            r.extraCount += 1
+        }
         return r
     }
 

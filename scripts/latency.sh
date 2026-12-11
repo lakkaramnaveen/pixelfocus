@@ -23,8 +23,9 @@ if [[ "$APP" == /Applications/* || "$APP" == "$HOME/Applications/"* ]]; then
   ditto "$APP" "$TMP/copy/PixelFocus.app"; APP="$TMP/copy/PixelFocus.app"; B="$APP/Contents/MacOS/PixelFocus"
 fi
 P="$TMP/probe"; H="$TMP/edge-helper"
-swiftc -O -o "$P" scripts/latency-probe.swift 2>/dev/null || { echo "could not compile scripts/latency-probe.swift"; exit 1; }
-swiftc -O -o "$H" scripts/edge-helper.swift 2>/dev/null || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
+source scripts/tool.sh
+tool latency-probe "$P" || { echo "could not compile scripts/latency-probe.swift"; exit 1; }
+tool edge-helper "$H" || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
 case "${TERM_PROGRAM:-}" in
   Apple_Terminal) TERMAPP=Terminal ;; iTerm.app) TERMAPP=iTerm2 ;; *) TERMAPP=Finder ;;
 esac

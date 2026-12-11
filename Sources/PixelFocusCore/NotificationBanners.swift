@@ -47,6 +47,22 @@ public enum NotificationBanners {
         CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
     }
 
+    /// A banner slides in from the display's right edge and back out (on macOS 27 it's past the
+    /// edge, x 1611 of a 1728-wide display, for the first ~0.3 s), and its position is read a moment
+    /// before it's drawn (cached up to `maxAge`): lit where it was, part of it was black the whole
+    /// way in and out (measured: ~1 s per banner). So the banner's row is lit from where it comes
+    /// to rest (`restMargin` from the edge) out to the edge, which covers it all along the way.
+    public static let restMargin: CGFloat = 24
+    public static func lane(of banner: CGRect, screens: [CGRect]) -> CGRect {
+        guard let screen = screens.max(by: { overlapX($0, banner) < overlapX($1, banner) }),
+              overlapX(screen, banner) > 0 else { return banner }
+        let x = max(screen.minX, min(banner.minX, screen.maxX - banner.width - restMargin))
+        return CGRect(x: x, y: banner.minY, width: screen.maxX - x, height: banner.height)
+    }
+    private static func overlapX(_ s: CGRect, _ b: CGRect) -> CGFloat {
+        max(0, min(s.maxX, b.maxX) - max(s.minX, b.minX)) * (b.minY < s.maxY && b.maxY > s.minY ? 1 : 0)
+    }
+
     /// Without Accessibility access the banners can't be located: the area where macOS shows
     /// them, the top-right corner of the display under the menu bar (one banner and a bit).
     public static let fallbackSize = CGSize(width: 376, height: 132)

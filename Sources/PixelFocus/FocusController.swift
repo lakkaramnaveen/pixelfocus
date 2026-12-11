@@ -212,6 +212,7 @@ final class FocusController {
         mask.prewarm()
         _ = source.onScreenWindows()
         _ = source.floatingWindows()
+        _ = source.notificationBanners()
     }
 
     /// Follows the app in front (FrontApp has already taken it from the switch notification).

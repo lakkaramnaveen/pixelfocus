@@ -42,7 +42,7 @@ edge: build ## Edge cases: front app killed/frozen/quitting, storms, hammer, dra
 latency: build ## How fast the black follows: app switch, ⌘`, shortcut and CLI toggle, animations on/off (~1.5 min)
 	scripts/latency.sh
 
-notifications: build ## Notification banners: lit where they are, the rest stays black (~40 s, posts real notifications)
+notifications: build ## Notification banners: lit where they are, the rest stays black (~20 s, posts real notifications)
 	scripts/notifications.sh
 
 spaces: build ## Full screen, switching Spaces (⌃← / ⌃→), native tabs (~40 s, sends keys)

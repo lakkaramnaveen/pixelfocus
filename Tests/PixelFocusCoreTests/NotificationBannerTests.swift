@@ -106,3 +106,36 @@ final class NotificationBannerTests: XCTestCase {
         XCTAssertEqual(s.overlays.map(\.id), [1, 3], "the full-screen layers are not")
     }
 }
+
+/// A banner sliding in (and out) at the right edge: lit along its whole row, not where it was a
+/// moment ago. Frames as measured on macOS 27 (AppKit coordinates, 1728×1117 display).
+final class NotificationBannerLaneTests: XCTestCase {
+    let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+
+    func testSlidingInCoversItsWholeWay() {
+        let entering = CGRect(x: 1611, y: 1010, width: 344, height: 58)   // still past the edge
+        let lane = NotificationBanners.lane(of: entering, screens: [screen])
+        XCTAssertEqual(lane, CGRect(x: 1728 - 344 - 24, y: 1010, width: 344 + 24, height: 58))
+        // Every position on its way in or out is inside it.
+        for x in stride(from: 1360.0, through: 1728.0, by: 8) {
+            let at = CGRect(x: x, y: 1010, width: 344, height: 58).intersection(screen)
+            XCTAssertTrue(lane.contains(at), "\(x)")
+        }
+    }
+
+    func testAtRestItsLaneIsItPlusTheMargin() {
+        let resting = CGRect(x: 1368, y: 1010, width: 344, height: 58)
+        XCTAssertEqual(NotificationBanners.lane(of: resting, screens: [screen]), CGRect(x: 1360, y: 1010, width: 368, height: 58))
+    }
+
+    func testOnASecondDisplay() {
+        let right = CGRect(x: 1728, y: -200, width: 2560, height: 1440)
+        let entering = CGRect(x: 4200, y: 1100, width: 344, height: 58)
+        let lane = NotificationBanners.lane(of: entering, screens: [screen, right])
+        XCTAssertEqual(lane.maxX, right.maxX)
+        XCTAssertEqual(lane.minX, right.maxX - 344 - 24)
+        // Off every display: as it is.
+        let nowhere = CGRect(x: -900, y: 5000, width: 344, height: 58)
+        XCTAssertEqual(NotificationBanners.lane(of: nowhere, screens: [screen, right]), nowhere)
+    }
+}

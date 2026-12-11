@@ -38,6 +38,8 @@ public protocol WindowSource {
     var activationClick: CGPoint? { get }
     /// Mission Control, App Exposé or Show Desktop is showing (see `WindowSnapshot.systemOverview`).
     var systemOverviewShown: Bool { get }
+    /// Notification banners: each one's row, out to the display's edge (see `NotificationBanners.lane`).
+    func notificationBanners() -> [WindowInfo]
 }
 
 extension WindowSource {
@@ -49,6 +51,7 @@ extension WindowSource {
     public func focusedWindowFrameMismatched() {}
     public var activationClick: CGPoint? { nil }
     public var systemOverviewShown: Bool { false }
+    public func notificationBanners() -> [WindowInfo] { [] }
 }
 
 /// Background system helpers whose windows are dialogs that need you (and are always lit, even

@@ -47,7 +47,9 @@ enum NotificationBannerLocator {
         AXUIElementSetMessagingTimeout(app, 0.1)   // never stall the refresh on a busy Notification Center
         let windows = (value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []).map { node($0, depth: 0) }
         let primaryHeight = screens.first?.height ?? 0
-        return NotificationBanners.frames(in: windows).map { NotificationBanners.toAppKit($0, primaryHeight: primaryHeight) }
+        return NotificationBanners.frames(in: windows).map {
+            NotificationBanners.lane(of: NotificationBanners.toAppKit($0, primaryHeight: primaryHeight), screens: screens)
+        }
     }
 
     private static func node(_ e: AXUIElement, depth: Int) -> NotificationBanners.Node {
