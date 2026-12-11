@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Measures PixelFocus's own cost in each state: CPU (from CPU-time delta) and idle wakeups/s
 # (from the kernel's cumulative counter). Usage: scripts/energy.sh [seconds-per-state]
-# Uses build/PixelFocus.app; briefly blacks out the screen and activates Chrome if present.
+# Uses build/PixelFocus.app; briefly blacks out the screen. Measured with the app already in front
+# (nothing is switched); ENERGY_APP="Google Chrome" brings that app forward first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SECS=${1:-30}
@@ -20,6 +21,8 @@ other_running_app() {
   return 0   # none: not an error (under `set -e` a false test here used to end the script silently)
 }
 RESTART_APP=$(other_running_app "${B%/Contents/MacOS/PixelFocus}")
+STATUS_BEFORE=$([[ -n "$RESTART_APP" ]] && "$RESTART_APP/Contents/MacOS/PixelFocus" status 2>/dev/null || echo "not running")
+echo "your copy: ${RESTART_APP:-none running} ($STATUS_BEFORE)" >&2
 # A clean quit clears the saved focus session: keep it, so the user's copy comes back as it was.
 source scripts/session.sh
 SESSION_BEFORE=$(session_carry)
@@ -31,7 +34,18 @@ PREFS_BACKUP=$(mktemp)
 defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
 [[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -data "$SESSION_BEFORE" "$PREFS_BACKUP" || true
 # Quit, and kill if a dialog blocks quitting: the test build must never be left running.
-trap '"$B" quit >/dev/null 2>&1; sleep 0.5; pkill -f "$B" 2>/dev/null; defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"; [[ -n "$RESTART_APP" ]] && open -g "$RESTART_APP"' EXIT
+cleanup() {
+  set +e   # under `set -e`, pkill finding nothing ended the cleanup before your copy came back
+  "$B" quit >/dev/null 2>&1; sleep 0.5; pkill -f "$B" 2>/dev/null
+  defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null; rm -f "$PREFS_BACKUP"
+  if [[ -n "$RESTART_APP" ]]; then
+    open -g "$RESTART_APP"
+    # Back as it was: it reads the carried-over session at launch (wait for it to answer).
+    for _ in $(seq 1 50); do case "$("$RESTART_APP/Contents/MacOS/PixelFocus" status 2>/dev/null)" in on*|off*) break;; esac; sleep 0.1; done
+    echo "your copy: $("$RESTART_APP/Contents/MacOS/PixelFocus" status 2>/dev/null) (was: $STATUS_BEFORE)" >&2
+  fi
+}
+trap cleanup EXIT; trap 'exit 130' INT TERM; trap '' PIPE
 defaults write com.pixelfocus.app showHints -bool false
 defaults write com.pixelfocus.app autoVideo -string off
 defaults write com.pixelfocus.app deepFocusWiFiOff -bool false   # never cut the network
@@ -47,11 +61,11 @@ measure() {
     'BEGIN { printf "  %-30s CPU %5.2f%%   idle wakeups %4.1f/s\n", n, c/s*100, w/s }'
 }
 
-APP_TO_FOCUS="Google Chrome"; osascript -e "id of application \"$APP_TO_FOCUS\"" >/dev/null 2>&1 || APP_TO_FOCUS="Finder"
+APP_TO_FOCUS="${ENERGY_APP:-$(osascript -e 'tell application "System Events" to name of first process whose frontmost is true')}"
 echo "PixelFocus energy, ${SECS}s per state (target: $APP_TO_FOCUS)"
 sleep 3   # let launch settle
 measure "focus off"
-osascript -e "tell application \"$APP_TO_FOCUS\" to activate"; sleep 0.5
+[[ -n "${ENERGY_APP:-}" ]] && { osascript -e "tell application \"$APP_TO_FOCUS\" to activate"; sleep 0.5; }
 "$B" on >/dev/null; sleep "$SETTLE"; measure "focus on, follow, idle"
 "$B" video >/dev/null; sleep "$SETTLE"; measure "video mode"
 "$B" off >/dev/null; "$B" deep-focus 5 >/dev/null 2>&1; sleep "$SETTLE"; measure "deep focus"
