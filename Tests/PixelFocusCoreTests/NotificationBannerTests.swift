@@ -82,10 +82,13 @@ final class NotificationBannerTests: XCTestCase {
         src.windows = [page]
         src.frontmostPID = 10
         let snap = classify([RawWindow(id: 9, pid: 50, layer: 21, alpha: 1, frame: screen)])
-        let banner = WindowInfo(id: 9, pid: 50, frame: CGRect(x: 1368, y: 1010, width: 344, height: 58))
-        src.floating = snap.floating + [banner]
+        let banner = WindowInfo(id: 9, pid: 50, frame: NotificationBanners.lane(of: CGRect(x: 1368, y: 1010, width: 344, height: 58), screens: [screen]))
+        XCTAssertTrue(snap.floating.isEmpty, "the overlay itself isn't a pop-up")
+        src.banners = [banner]
         let r = HoleResolver(selfPID: 1).resolve(mode: .follow, source: src, previous: nil)
         XCTAssertEqual(r.holes.map(\.rect), [page.frame, banner.frame])
+        // Its row reaches the display's edge: lit without window corners (they cut into the banner's).
+        XCTAssertEqual(r.holes.map(\.isWindow), [true, false])
         // In Deep Focus only allowed apps' pop-ups stay lit: banners stay hidden.
         let deep = HoleResolver(selfPID: 1, allowsPictureInPicture: { $0.pid == 10 }).resolve(mode: .follow, source: src, previous: nil)
         XCTAssertEqual(deep.holes.map(\.rect), [page.frame])

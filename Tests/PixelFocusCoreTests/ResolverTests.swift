@@ -20,6 +20,8 @@ final class FakeSource: WindowSource {
     private(set) var focusCalls = 0
     func focusedWindowFrame(of pid: Int32) -> CGRect? { focusCalls += 1; return focused[pid] }
     var activationClick: CGPoint?
+    var banners: [WindowInfo] = []
+    func notificationBanners() -> [WindowInfo] { banners }
 }
 
 final class ResolverTests: XCTestCase {
