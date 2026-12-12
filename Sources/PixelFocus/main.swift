@@ -75,6 +75,16 @@ func isAppRunning() -> Bool {
         .contains { $0.processIdentifier != getpid() }
 }
 
+/// Launches *this* bundle (not whichever copy Launch Services prefers) with the command.
+func launch(_ cmd: Command) {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    let target = enclosingAppURL.map { ["-n", $0.path] } ?? ["-b", bundleID]
+    p.arguments = target + ["--args", "--launch-cmd", cmd.wireValue]
+    try? p.run(); p.waitUntilExit()
+    guard p.terminationStatus == 0 else { print("Could not launch PixelFocus.app — is it installed?"); exit(1) }
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 var launchCommand: Command?
 
@@ -128,6 +138,17 @@ if let first = args.first {
                                          uncovered: Set(d.array(forKey: "uncoveredDisplays") as? [String] ?? []))
                     .joined(separator: "\n"))
             }
+        case .display(let index, let on):
+            // Checked here, so a wrong number is said where it was typed (the app would only
+            // show it on screen), and the display is named.
+            let screens = MainActor.assumeIsolated { ScreenInfo.current }
+            guard screens.indices.contains(index - 1) else {
+                print("No display \(index): there \(screens.count == 1 ? "is 1" : "are \(screens.count)"). Their numbers: pixelfocus displays")
+                exit(1)
+            }
+            let name = screens[index - 1].name.isEmpty ? "display \(index)" : screens[index - 1].name
+            if running { CommandChannel.send(cmd) } else { launch(cmd) }
+            print("PixelFocus: \(name) \(on ? "blacked out" : "left as is")\(running ? "" : " (launched)")")
         case .doctor:
             if running, let report = request(.doctor) { print(report) }
             else { print(DoctorReport.basic(running: false).lines().joined(separator: "\n")) }
@@ -146,13 +167,7 @@ if let first = args.first {
                 CommandChannel.send(cmd)
                 print("PixelFocus: \(cmd.wireValue)")
             } else {
-                // Launch *this* bundle (not whichever copy Launch Services prefers) with the command.
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                let target = enclosingAppURL.map { ["-n", $0.path] } ?? ["-b", bundleID]
-                p.arguments = target + ["--args", "--launch-cmd", cmd.wireValue]
-                try? p.run(); p.waitUntilExit()
-                guard p.terminationStatus == 0 else { print("Could not launch PixelFocus.app — is it installed?"); exit(1) }
+                launch(cmd)
                 print("PixelFocus: launched, \(cmd.wireValue)")
             }
         }

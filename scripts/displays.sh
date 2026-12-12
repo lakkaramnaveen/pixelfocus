@@ -88,21 +88,42 @@ place() {
     -e "set size of (first window whose subrole is \"AXStandardWindow\") to {$3, $4}" \
     -e "set position of (first window whose subrole is \"AXStandardWindow\") to {$1, $2}" -e 'end tell' >/dev/null
 }
-front_frame() {
+front_frame_once() {
   osascript -e 'tell application "System Events" to tell process "TextEdit"' \
-    -e 'set w to first window whose subrole is "AXStandardWindow"' \
+    -e 'set ws to (windows whose subrole is "AXStandardWindow" and value of attribute "AXMain" is true)' \
+    -e 'if ws is {} then set ws to (windows whose subrole is "AXStandardWindow")' \
+    -e 'set w to item 1 of ws' \
     -e 'set {px, py} to position of w' -e 'set {sx, sy} to size of w' \
     -e 'return (px as text) & " " & (py as text) & " " & (sx as text) & " " & (sy as text)' -e 'end tell'
 }
+# The main document window's frame, once two readings 0.2 s apart agree: while windows switch,
+# Accessibility can briefly give a mix (seen: the document's position with the size of TextEdit's
+# 280×168 text-input bubble).
+front_frame() {
+  local a b
+  a=$(front_frame_once)
+  for _ in 1 2 3 4 5 6; do sleep 0.2; b=$(front_frame_once); [[ "$a" == "$b" ]] && break; a=$b; done
+  echo "$a"
+}
 # judge <name> [cover]: the front document lit, the rest black, within 0.8 s (and still 1 s later).
-judge() {
-  local f r1 r2
-  sleep 0.8; f=$(front_frame)
-  # Right after a raise, Accessibility can report the window as 0×0 for a moment: read it again.
-  for _ in 1 2 3 4 5; do read -r _ _ fw fh <<<"$f"; (( fw > 0 && fh > 0 )) && break; sleep 0.2; f=$(front_frame); done
-  [[ "$(front_name)" == TextEdit ]] || { bad "$1: $(front_name) is in front, not TextEdit"; return; }
-  r1=$("$P" $f "${2:-all}"); local t1=$(echo "$r1" | sed -n 's/^TOTAL //p')
-  sleep 1; r2=$("$P" $f "${2:-all}"); local t2=$(echo "$r2" | sed -n 's/^TOTAL //p')
+judge() {   # <name> [all|builtin|except:n]: checked twice, 1 s apart, with TextEdit in front
+  local f r1 r2 t1 t2 try
+  # Something else can come forward meanwhile (here: the terminal, as soon as anyone types in it).
+  # PixelFocus then rightly lights that instead, so TextEdit is brought back and it's checked
+  # again, up to 3 times, rather than counted as a failure.
+  for try in 1 2 3; do
+    sleep 0.8; f=$(front_frame)
+    # Right after a raise, Accessibility can report the window as 0×0 for a moment: read it again.
+    for _ in 1 2 3 4 5; do read -r _ _ fw fh <<<"$f"; (( fw > 0 && fh > 0 )) && break; sleep 0.2; f=$(front_frame); done
+    if [[ "$(front_name)" != TextEdit ]]; then
+      (( try < 3 )) && { textedit_front; continue; }
+      bad "$1: $(front_name) is in front, not TextEdit"; return
+    fi
+    r1=$("$P" $f "${2:-all}"); t1=$(echo "$r1" | sed -n 's/^TOTAL //p')
+    sleep 1; r2=$("$P" $f "${2:-all}"); t2=$(echo "$r2" | sed -n 's/^TOTAL //p')
+    if [[ "$(front_name)" != TextEdit ]] && (( try < 3 )); then textedit_front; continue; fi
+    break
+  done
   if [[ "$t1" == 0 && "$t2" == 0 ]]; then ok "$1 (window $f)"
   else bad "$1 (window $f): $(echo "$r1" | grep -v '^TOTAL' | grep -v ': 0 wrong' | tr '\n' ' ')${t2:+ · 1 s later: $t2 wrong}"; fi
 }
@@ -160,7 +181,9 @@ LIST=$("$B" displays)
 stop_copy; start_copy; textedit_front
 place $((X1 + 300)) $((Y1 + 200)) 600 400;                        judge "display 2 still off after a restart" except:2
 "$B" display 2 on >/dev/null;                                      judge "display 2 switched back on: black again"
-"$B" display 9 off >/dev/null 2>&1;                                judge "a display that doesn't exist: nothing changes"
+out=$("$B" display 9 off 2>&1); rc=$?
+[[ $rc == 1 && "$out" == "No display 9"* ]] && ok "a display that doesn't exist: said so, exit 1" || bad "display 9: exit $rc, '$out'"
+judge "a display that doesn't exist: nothing changes"
 
 # Displays rearranged while it runs (the monitor moved to the left, above, lower): everything is
 # laid out again for the new arrangement. Undone by macOS when the helper exits.
