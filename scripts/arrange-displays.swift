@@ -1,6 +1,8 @@
 import AppKit
 // arrange-displays mode <width> <height> <scale> <seconds>: the second display in that mode (points,
 //   and 1 or 2 pixels a point), the same way; exits 2 if it has no such mode.
+// arrange-displays mirror <seconds>: the second display mirrors the built-in one (as good as
+//   unplugged: one display left), the same way.
 // arrange-displays <left|above|right-low|below|right> <seconds>: moves the second display there with
 // an app-only configuration (macOS undoes it when this process exits, so a test that dies can't
 // leave your displays rearranged), holds it that long, then exits. For scripts/displays.sh.
@@ -20,6 +22,15 @@ if a[1] == "mode", a.count > 5, let w = Int(a[2]), let h = Int(a[3]), let sc = I
     let err = CGCompleteDisplayConfiguration(cfg, .forAppOnly)
     print("mode \(w)x\(h)@\(sc)x: err \(err.rawValue), other at \(CGDisplayBounds(other))"); fflush(stdout)
     Thread.sleep(forTimeInterval: Double(a[5]) ?? 5)
+    exit(0)
+}
+if a[1] == "mirror" {
+    var cfg: CGDisplayConfigRef?
+    CGBeginDisplayConfiguration(&cfg)
+    CGConfigureDisplayMirrorOfDisplay(cfg, other, main)
+    let err = CGCompleteDisplayConfiguration(cfg, .forAppOnly)
+    print("mirror: err \(err.rawValue)"); fflush(stdout)
+    Thread.sleep(forTimeInterval: Double(a.count > 2 ? a[2] : "5") ?? 5)
     exit(0)
 }
 let mb = CGDisplayBounds(main), ob = CGDisplayBounds(other)

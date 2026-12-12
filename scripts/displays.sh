@@ -237,6 +237,25 @@ read -r AX AY AW AH <<<"$(screens2)"
 [[ "$AX $AY" == "$X2 $Y2" ]] && ok "displays back where they were ($AX,$AY)" || bad "displays not back: monitor at $AX,$AY (was $X2,$Y2)"
 place $((X1 + 300)) $((Y1 + 200)) 600 400;                        judge "after the rearranging, on the built-in display"
 
+# The monitor unplugged and plugged back in (here: mirroring the built-in display, which leaves one
+# display, then undone) with display 2 switched off: one display covered while it's away, and
+# back, it's still left as is (kept by the display's identity, not its place in the list).
+"$B" display 2 off >/dev/null
+"$TMP/arrange-displays" mirror 30 >/dev/null & ARR=$!
+sleep 4
+n=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.screens.count')
+if [[ "$n" == 1 ]]; then
+  textedit_front; place $((X1 + 300)) $((Y1 + 200)) 600 400;    judge "monitor unplugged: the one display left as usual"
+  [[ "$("$B" displays | wc -l | tr -d ' ')" == 1 ]] && ok "monitor unplugged: one display listed" || bad "listing while unplugged: $("$B" displays | tr '\n' ';')"
+else
+  echo "  -  monitor unplugged: macOS kept $n displays while mirroring (skipped)"
+fi
+kill $ARR 2>/dev/null; wait $ARR 2>/dev/null
+sleep 5
+textedit_front; place $((X1 + 300)) $((Y1 + 200)) 600 400;      judge "monitor back: still left as is, the built-in display black" except:2
+[[ "$("$B" displays | sed -n 2p)" == *"left as is" ]] && ok "monitor back: listed as left as is" || bad "monitor back: $("$B" displays | tr '\n' ';')"
+"$B" display 2 on >/dev/null;                                    judge "monitor back, switched on again: black"
+
 # Each display has its own menu bar (Displays have separate Spaces): black with the rest, or, with
 # Keep Menu Bar Visible, every one of them left as is and the black starting right under it
 # (33 pt on the notched built-in display, 30 on a plain one).

@@ -117,8 +117,7 @@ final class FocusController {
             // The app just announced a change: read the window list anew rather than the one from
             // a few ms ago (still in the old order). Only here: forcing a fresh read on every
             // refresh (drags, timer ticks) cost ~35 % more CPU while dragging, for nothing visible.
-            SystemWindowSource.invalidateSnapshot()
-            self.refresh()
+            self.refreshForEvent()
             self.pullNextTick()
         }
         dockEvents.onChange = { [weak self] _ in
@@ -360,8 +359,38 @@ final class FocusController {
 
     private var isVideoMode: Bool { if case .video = mode { return true } else { return false } }
 
+    /// When the last refresh ran.
+    private var lastRefreshAt: TimeInterval = 0
+    private var deferredRefresh: DispatchWorkItem?
+    /// Refreshes for window events and pop-ups following come at most once a display frame.
+    static let eventRefreshInterval: TimeInterval = 1.0 / 60
+
+    /// A refresh on a fresh window list, for a change an app reported: now, or if one ran less
+    /// than a frame ago, at the next frame (one, however many reports come meanwhile). An app
+    /// moving its own window (window managers, animations, scripts) reports each step, and each
+    /// report brought ~3 refreshes (its settle reads, plus pop-up following): measured, 140 a
+    /// second for 43 moves, ~40 % CPU. Mouse drags have their own pace (`dragRefreshInterval`).
+    private func refreshForEvent() {
+        let wait = lastRefreshAt + Self.eventRefreshInterval - now
+        guard wait > 0 else {
+            SystemWindowSource.invalidateSnapshot()
+            refresh()
+            return
+        }
+        guard deferredRefresh == nil else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.deferredRefresh = nil
+            SystemWindowSource.invalidateSnapshot()
+            self.refresh()
+        }
+        deferredRefresh = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: w)
+    }
+
     private func refresh() {
         guard isActive else { return }
+        lastRefreshAt = now
         defer {
             // The front app couldn't say which window is focused (busy, just relaunched): ask again
             // shortly, as no event may come.
@@ -517,8 +546,7 @@ final class FocusController {
             guard let self else { return }
             self.popupFollow = nil
             if self.popupLeading { self.needsApply = true; self.droppingMargin = true }   // settled: drop the margin
-            SystemWindowSource.invalidateSnapshot()
-            self.refresh()
+            self.refreshForEvent()
         }
         popupFollow = w
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.popupFollowInterval, execute: w)
