@@ -248,8 +248,10 @@ final class MaskController {
             ctx.duration = Self.fadeDuration
             shown.forEach { $0.animator().alphaValue = 0 }
         }, completionHandler: { [weak self] in
-            guard let self, self.generation == g else { return }
-            self.hide()
+            MainActor.assumeIsolated {
+                guard let self, self.generation == g else { return }
+                self.hide()
+            }
         })
     }
 

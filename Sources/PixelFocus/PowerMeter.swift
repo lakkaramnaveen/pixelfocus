@@ -65,7 +65,7 @@ final class PowerMeter: ObservableObject {
         tick()   // book the time up to now under the previous state
         if isFocusOn(), timer == nil {
             lastTick = Date()
-            let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in self?.tick() }
+            let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
             t.tolerance = 5
             RunLoop.main.add(t, forMode: .common)
             timer = t
@@ -132,42 +132,43 @@ final class PowerMeter: ObservableObject {
     static var totalDuration: TimeInterval { phaseLength * Double(phases.count) }
 
     /// Alternates the mask on/off (`setMask`) and compares battery draw. ~32 s.
-    func measure(setMask: @escaping (Bool) -> Void, progress: @escaping (String) -> Void,
-                 completion: @escaping (Result<Double, MeasureError>) -> Void) {
+    func measure(setMask: @escaping @MainActor @Sendable (Bool) -> Void, progress: @escaping @MainActor @Sendable (String) -> Void,
+                 completion: @escaping @MainActor @Sendable (Result<Double, MeasureError>) -> Void) {
         guard !isMeasuring else { return }
         guard let first = Self.read() else { return completion(.failure(.noBattery)) }
         guard first.onBattery else { return completion(.failure(.notOnBattery)) }
 
         isMeasuring = true
-        var onSamples: [Double] = [], offSamples: [Double] = []
-        var coverages: [Double] = []
-        var currentPhase = -1
+        /// The run's samples, kept across timer ticks (on the main thread).
+        final class Run { var onSamples: [Double] = [], offSamples: [Double] = [], coverages: [Double] = [], phase = -1 }
+        let run = Run()
         // Monotonic clock: a wall-clock jump (time sync) must not yield a negative phase index.
         let start = ProcessInfo.processInfo.systemUptime
 
-        func finish(_ r: Result<Double, MeasureError>) {
-            isMeasuring = false
-            setMask(true)
-            completion(r)
-        }
-
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] tick in
+          nonisolated(unsafe) let timer = tick   // fires on the main run loop, used only there
+          MainActor.assumeIsolated {
             guard let self else { timer.invalidate(); return }
+            @MainActor func finish(_ r: Result<Double, MeasureError>) {
+                self.isMeasuring = false
+                setMask(true)
+                completion(r)
+            }
             let elapsed = max(0, ProcessInfo.processInfo.systemUptime - start)
             let phase = Int(elapsed / Self.phaseLength)
             if phase >= Self.phases.count {
                 timer.invalidate()
-                let cov = coverages.isEmpty ? 0 : coverages.reduce(0, +) / Double(coverages.count)
+                let cov = run.coverages.isEmpty ? 0 : run.coverages.reduce(0, +) / Double(run.coverages.count)
                 guard cov >= SavingsModel.minCoverage else { return finish(.failure(.tooLittleBlack)) }
-                guard let w = SavingsModel.measure(onSamples: onSamples, offSamples: offSamples, coverage: cov)
+                guard let w = SavingsModel.measure(onSamples: run.onSamples, offSamples: run.offSamples, coverage: cov)
                 else { return finish(.failure(.inconclusive)) }
                 self.model.record(wattsPerFullCoverage: w)
                 self.save()
                 self.lastMeasurement = String(format: "%.1f W saved with %.0f%% of the screen black", w * cov, cov * 100)
                 return finish(.success(w * cov))
             }
-            if phase != currentPhase {
-                currentPhase = phase
+            if phase != run.phase {
+                run.phase = phase
                 setMask(Self.phases[phase])
                 progress("Measuring power savings… \(phase + 1)/\(Self.phases.count) · keep using your Mac normally")
             }
@@ -175,12 +176,13 @@ final class PowerMeter: ObservableObject {
             guard r.onBattery else { timer.invalidate(); return finish(.failure(.pluggedIn)) }
             if elapsed - Double(phase) * Self.phaseLength >= Self.settle {
                 if Self.phases[phase] {
-                    onSamples.append(r.watts)
-                    coverages.append(self.coverage())
+                    run.onSamples.append(r.watts)
+                    run.coverages.append(self.coverage())
                 } else {
-                    offSamples.append(r.watts)
+                    run.offSamples.append(r.watts)
                 }
             }
+          }
         }
         RunLoop.main.add(t, forMode: .common)
     }

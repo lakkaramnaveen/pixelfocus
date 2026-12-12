@@ -1,0 +1,170 @@
+#!/bin/bash
+# More than one display (different sizes, aspect ratios, pixel densities, edges not lined up):
+# a grid of points across every display is checked after each change: the window in focus lit,
+# everything else black (scripts/display-check.swift). Needs a second display; ~40 s.
+# Cases: the window on each display, straddling both, in the external display's corners,
+# switching between windows on different displays, and "black out only the built-in display".
+# Uses a throwaway TextEdit document (refuses to run if TextEdit is already open). Restores
+# preferences and the installed copy.
+#   Usage: scripts/displays.sh [path/to/PixelFocus.app]   (default: build/PixelFocus.app)
+set -uo pipefail
+cd "$(dirname "$0")/.."
+APP="${1:-build/PixelFocus.app}"
+APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
+B="$APP/Contents/MacOS/PixelFocus"
+[[ -x "$B" ]] || { echo "build first: ./build.sh"; exit 1; }
+pgrep -x TextEdit >/dev/null && { echo "TextEdit is open: close it first (this test opens and quits its own)."; exit 1; }
+
+# Displays in window-server coordinates (top-left origin): "x y w h builtin" per line.
+SCREENS=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var s=$.NSScreen.screens, H=s.objectAtIndex(0).frame.size.height, o=[];
+for (var i=0;i<s.count;i++){var f=s.objectAtIndex(i).frame; var n=s.objectAtIndex(i).deviceDescription.objectForKey("NSScreenNumber");
+o.push([f.origin.x, H-f.origin.y-f.size.height, f.size.width, f.size.height, $.CGDisplayIsBuiltin(n.unsignedIntValue)?1:0].join(" "));} o.join("\n")')
+(( $(echo "$SCREENS" | wc -l) >= 2 )) || { echo "only one display: connect another to run this test"; exit 0; }
+read -r X1 Y1 W1 H1 _ <<<"$(echo "$SCREENS" | sed -n 1p)"
+read -r X2 Y2 W2 H2 _ <<<"$(echo "$SCREENS" | sed -n 2p)"
+echo "Displays: $(echo "$SCREENS" | tr '\n' ';')"
+
+TMP=$(mktemp -d)
+if [[ "$APP" == /Applications/* || "$APP" == "$HOME/Applications/"* ]]; then
+  ditto "$APP" "$TMP/copy/PixelFocus.app"; APP="$TMP/copy/PixelFocus.app"; B="$APP/Contents/MacOS/PixelFocus"
+fi
+P="$TMP/display-check"; H="$TMP/edge-helper"
+source scripts/tool.sh
+tool display-check "$P" || { echo "could not compile scripts/display-check.swift"; exit 1; }
+tool edge-helper "$H" || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
+# The app in front now (usually your terminal): given back at the end, and used as "another app".
+TERMAPP=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null)
+case "$TERMAPP" in ""|TextEdit|PixelFocus) TERMAPP=Finder ;; esac
+
+RUNNING=""
+for p in $(pgrep -x PixelFocus); do
+  RUNNING=$(lsof -a -p "$p" -d txt -Fn 2>/dev/null | sed -n 's|^n\(.*\)/Contents/MacOS/PixelFocus$|\1|p' | head -1)
+done
+source scripts/session.sh
+SESSION_BEFORE=$(session_carry)
+[[ -n "$RUNNING" ]] && { "$RUNNING/Contents/MacOS/PixelFocus" quit >/dev/null 2>&1; sleep 1; }
+"$B" quit >/dev/null 2>&1; sleep 0.5
+PREFS_BACKUP="$TMP/prefs.plist"
+defaults export com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null || true
+[[ -n "$SESSION_BEFORE" ]] && plutil -replace focusSession -data "$SESSION_BEFORE" "$PREFS_BACKUP"
+stop_copy() {
+  "$B" quit >/dev/null 2>&1; sleep 0.3
+  for _ in $(seq 1 30); do pgrep -f "$B" >/dev/null || break; sleep 0.1; done; pkill -9 -f "$B" 2>/dev/null
+}
+cleanup() {
+  stop_copy
+  osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
+  for _ in $(seq 1 20); do pgrep -x TextEdit >/dev/null || break; sleep 0.1; done; pkill -x TextEdit 2>/dev/null
+  defaults delete com.pixelfocus.app 2>/dev/null; defaults import com.pixelfocus.app "$PREFS_BACKUP" 2>/dev/null
+  [[ -n "$RUNNING" ]] && open -g "$RUNNING"
+  "$H" activate "$TERMAPP" >/dev/null 2>&1
+  rm -rf "$TMP"
+}
+trap cleanup EXIT; trap 'exit 130' INT TERM; trap '' PIPE
+defaults write com.pixelfocus.app hasOnboarded -bool true
+defaults write com.pixelfocus.app showHints -bool false
+defaults write com.pixelfocus.app autoVideo -string off
+start_copy() {
+  ("$B" >/dev/null 2>&1 &)
+  for _ in $(seq 1 50); do case "$("$B" status 2>/dev/null)" in on*|off*) break;; esac; sleep 0.1; done
+  "$B" on >/dev/null; "$B" follow >/dev/null
+}
+start_copy
+
+dialogs() { osascript -e 'tell application "System Events" to tell process "TextEdit" to count (windows whose subrole is "AXDialog" or name is "Open")' 2>/dev/null || echo 0; }
+osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' >/dev/null
+for _ in $(seq 15); do (( $(dialogs) > 0 )) && { "$H" key 53; sleep 0.3; break; }; sleep 0.2; done
+sleep 0.5
+
+PASS=0; FAIL=0
+ok()  { echo "  ✓ $1"; PASS=$((PASS+1)); }
+bad() { echo "  ✗ $1"; FAIL=$((FAIL+1)); }
+# place <x> <y> <w> <h>: the front document there (macOS may adjust it: the real frame is read back).
+place() {
+  osascript -e 'tell application "System Events" to tell process "TextEdit"' \
+    -e "set position of (first window whose subrole is \"AXStandardWindow\") to {$1, $2}" \
+    -e "set size of (first window whose subrole is \"AXStandardWindow\") to {$3, $4}" \
+    -e "set position of (first window whose subrole is \"AXStandardWindow\") to {$1, $2}" -e 'end tell' >/dev/null
+}
+front_frame() {
+  osascript -e 'tell application "System Events" to tell process "TextEdit"' \
+    -e 'set w to first window whose subrole is "AXStandardWindow"' \
+    -e 'set {px, py} to position of w' -e 'set {sx, sy} to size of w' \
+    -e 'return (px as text) & " " & (py as text) & " " & (sx as text) & " " & (sy as text)' -e 'end tell'
+}
+# judge <name> [cover]: the front document lit, the rest black, within 0.8 s (and still 1 s later).
+judge() {
+  local f r1 r2
+  sleep 0.8; f=$(front_frame)
+  # Right after a raise, Accessibility can report the window as 0×0 for a moment: read it again.
+  for _ in 1 2 3 4 5; do read -r _ _ fw fh <<<"$f"; (( fw > 0 && fh > 0 )) && break; sleep 0.2; f=$(front_frame); done
+  [[ "$(front_name)" == TextEdit ]] || { bad "$1: $(front_name) is in front, not TextEdit"; return; }
+  r1=$("$P" $f "${2:-all}"); local t1=$(echo "$r1" | sed -n 's/^TOTAL //p')
+  sleep 1; r2=$("$P" $f "${2:-all}"); local t2=$(echo "$r2" | sed -n 's/^TOTAL //p')
+  if [[ "$t1" == 0 && "$t2" == 0 ]]; then ok "$1 (window $f)"
+  else bad "$1 (window $f): $(echo "$r1" | grep -v '^TOTAL' | grep -v ': 0 wrong' | tr '\n' ' ')${t2:+ · 1 s later: $t2 wrong}"; fi
+}
+# TextEdit in front, checked (an activation can be refused while another app is busy coming forward).
+front_name() { osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null; }
+textedit_front() {
+  for _ in 1 2 3 4 5; do
+    [[ "$(front_name)" == TextEdit ]] && return 0
+    "$H" activate TextEdit >/dev/null 2>&1; sleep 0.4
+  done
+  echo "  (TextEdit didn't come to the front: $(front_name) is)"; return 1
+}
+textedit_front
+
+place $((X1 + 300)) $((Y1 + 200)) 600 450;                         judge "on the built-in display: the external one all black"
+place $((X2 + W2 / 2 - 350)) $((Y2 + 250)) 700 500;                judge "on the external display: the built-in one all black"
+# Across the boundary (2× and 1×): with "Displays have separate Spaces" on, macOS keeps a window on
+# one display and refuses the move; then there's nothing to check.
+place $((X2 - 300)) $((Y2 + 200)) 700 450; sleep 0.3
+read -r FX _ FW _ <<<"$(front_frame)"
+if (( FX < X2 && FX + FW > X2 )); then judge "straddling both displays (2× and 1×)"
+else echo "  - straddling both displays: macOS kept the window on one display (separate Spaces), skipped"; fi
+place $((X2)) $((Y2 + 40)) 640 420;                                judge "in the external display's top-left corner"
+place $((X2 + W2 - 640)) $((Y2 + H2 - 420)) 640 420;              judge "in the external display's bottom-right corner"
+place $((X1 + W1 - 640)) $((Y1 + H1 - 430)) 640 420;              judge "in the built-in display's bottom-right corner, next to the external one"
+
+# Two documents, one on each display: switching between them (⌘`) moves the light across. (TextEdit
+# may also bring back documents of its own from before: they're in the cycle too, and judged alike.)
+front_title() { osascript -e 'tell application "System Events" to tell process "TextEdit" to get name of (first window whose subrole is "AXStandardWindow")'; }
+DOC_A=$(front_title)
+osascript -e 'tell application "TextEdit" to make new document' >/dev/null; sleep 0.6
+place $((X2 + 200)) $((Y2 + 150)) 560 400; sleep 0.3
+DOC_B=$(front_title)
+# ⌘` doesn't move between displays, and a click on the other display can just make that display
+# active (measured, macOS 27, separate Spaces): raise each window (Accessibility's AXRaise, what
+# Mission Control and window switchers use) and check the light moves across.
+raise() {
+  osascript -e "tell application \"System Events\" to tell process \"TextEdit\" to perform action \"AXRaise\" of (first window whose name is \"$1\")" \
+            -e 'tell application "System Events" to tell process "TextEdit" to set frontmost to true' >/dev/null
+}
+for i in 1 2 3 4; do
+  if (( i % 2 )); then raise "$DOC_A"; else raise "$DOC_B"; fi
+  judge "switching between windows on different displays ($i)"
+done
+
+# One display switched off (menu: Black Out Displays; here its command): left as is, the others
+# still blacked out. Then on again. Display 2 is the external one here.
+place $((X1 + 300)) $((Y1 + 200)) 600 400
+"$B" display 2 off >/dev/null;                                     judge "display 2 switched off: left as is, display 1 still black" except:2
+place $((X2 + 300)) $((Y2 + 200)) 600 400;                        judge "display 2 off, window moved onto it" except:2
+LIST=$("$B" displays)
+[[ "$(echo "$LIST" | sed -n 2p)" == *"left as is" && "$(echo "$LIST" | sed -n 1p)" == *"blacked out" ]] \
+  && ok "listed: $(echo "$LIST" | tr '\n' ';')" || bad "listing: $(echo "$LIST" | tr '\n' ';')"
+# Kept by the display's identity across a restart.
+stop_copy; start_copy; textedit_front
+place $((X1 + 300)) $((Y1 + 200)) 600 400;                        judge "display 2 still off after a restart" except:2
+"$B" display 2 on >/dev/null;                                      judge "display 2 switched back on: black again"
+"$B" display 9 off >/dev/null 2>&1;                                judge "a display that doesn't exist: nothing changes"
+
+# Only the built-in display blacked out (the setting): the external one untouched.
+stop_copy; defaults write com.pixelfocus.app builtInOnly -bool true; start_copy
+textedit_front
+place $((X2 + 300)) $((Y2 + 200)) 600 400;                        judge "built-in only: window on the external display" builtin
+place $((X1 + 300)) $((Y1 + 200)) 600 400;                        judge "built-in only: window on the built-in display" builtin
+
+echo "Passed $PASS, failed $FAIL"
+(( FAIL == 0 ))

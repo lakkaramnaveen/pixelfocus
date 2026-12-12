@@ -58,6 +58,8 @@ final class Settings: ObservableObject {
     @Published var keepMenuBar: Bool      { didSet { d.set(keepMenuBar, forKey: "keepMenuBar") } }
     /// Black out only the laptop's own display; external monitors stay normal.
     @Published var builtInOnly: Bool      { didSet { d.set(builtInOnly, forKey: "builtInOnly") } }
+    /// Displays switched off one by one (their UUIDs, see `NSScreen.displayUUID`): left as they are.
+    @Published var uncoveredDisplays: Set<String> { didSet { d.set(uncoveredDisplays.sorted(), forKey: "uncoveredDisplays") } }
     @Published var autoOnBattery: Bool    { didSet { d.set(autoOnBattery, forKey: "autoOnBattery") } }
     /// Battery automation waits for this charge level (0 = as soon as you unplug; else 10…90).
     @Published var autoOnBatteryBelow: Int { didSet { d.set(autoOnBatteryBelow, forKey: "autoOnBatteryBelow") } }
@@ -112,6 +114,7 @@ final class Settings: ObservableObject {
         hasOnboarded = d.bool(forKey: "hasOnboarded")
         keepMenuBar = d.bool(forKey: "keepMenuBar")
         builtInOnly = d.bool(forKey: "builtInOnly")
+        uncoveredDisplays = Set((d.array(forKey: "uncoveredDisplays") as? [String] ?? []).filter { !$0.isEmpty && $0.count <= 64 })
         autoOnBattery = d.bool(forKey: "autoOnBattery")
         let below = d.integer(forKey: "autoOnBatteryBelow")
         autoOnBatteryBelow = Self.batteryThresholds.contains(below) ? below : 0
@@ -152,7 +155,7 @@ final class Settings: ObservableObject {
 
     func resetAll() {
         opacity = 1; padding = 0; blockClicks = true; doubleClickExit = true
-        showHints = true; enableOnLaunch = false; keepMenuBar = false; builtInOnly = false; autoOnBattery = false; autoOnBatteryBelow = 0
+        showHints = true; enableOnLaunch = false; keepMenuBar = false; builtInOnly = false; uncoveredDisplays = []; autoOnBattery = false; autoOnBatteryBelow = 0
         autoVideo = .onBattery; videoOnly = true; roundCorners = true; revealDock = true; animations = true; breakReminder = true; autoCheckUpdates = true
         resetHotKeys()
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// A "major.minor.patch" version, compared numerically (1.10.0 > 1.9.2). A leading "v" and any
 /// pre-release/build suffix ("1.9.0-beta", "1.9.0+42") are ignored.
-public struct AppVersion: Comparable, CustomStringConvertible {
+public struct AppVersion: Comparable, CustomStringConvertible, Sendable {
     public var parts: [Int]
 
     public init?(_ string: String) {
@@ -32,8 +32,8 @@ public struct AppVersion: Comparable, CustomStringConvertible {
 }
 
 /// The parts of a GitHub release (`GET /repos/{owner}/{repo}/releases/latest`) we use.
-public struct ReleaseInfo: Decodable, Equatable {
-    public struct Asset: Decodable, Equatable {
+public struct ReleaseInfo: Decodable, Equatable, Sendable {
+    public struct Asset: Decodable, Equatable, Sendable {
         public var name: String
         public var url: URL
         public var size: Int
@@ -85,7 +85,7 @@ public enum UpdateCheck {
     /// Automatic checks at most this often.
     public static let interval: TimeInterval = 24 * 3600
 
-    public enum Outcome: Equatable {
+    public enum Outcome: Equatable, Sendable {
         case upToDate
         case available(ReleaseInfo)
     }

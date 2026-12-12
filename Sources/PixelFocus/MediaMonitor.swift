@@ -17,7 +17,7 @@ final class MediaMonitor {
 
     func setActive(_ active: Bool) {
         if active, timer == nil {
-            let t = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in self?.poll() }
+            let t = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.poll() } }
             t.tolerance = 1
             RunLoop.main.add(t, forMode: .common)
             timer = t

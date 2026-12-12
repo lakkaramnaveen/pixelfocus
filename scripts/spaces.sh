@@ -33,9 +33,9 @@ banner() {
   elif (( n == 0 )); then bad "$1: no banner came (Do Not Disturb or a Focus on?)"
   else bad "$1: part of the banner black for $partly ms ($(cat "$TMP/banner-why"))"; fi
 }
-case "${TERM_PROGRAM:-}" in
-  Apple_Terminal) TERMAPP=Terminal ;; iTerm.app) TERMAPP=iTerm2 ;; *) TERMAPP=Finder ;;
-esac
+# The app in front now (usually your terminal): given back at the end, and used as "another app".
+TERMAPP=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null)
+case "$TERMAPP" in ""|TextEdit|PixelFocus) TERMAPP=Finder ;; esac
 
 # Hand the installed copy back as it was (focus on stays on).
 INSTALLED=""
@@ -103,10 +103,19 @@ osascript -e 'tell application "TextEdit" to close every document saving no' -e 
   -e 'tell application "TextEdit" to activate' >/dev/null
 sleep 0.8
 (( $(dialogs) > 0 )) && { "$H" key 53; sleep 0.3; }
-osascript -e 'tell application "System Events" to tell process "TextEdit"' \
-  -e 'set position of (first window whose subrole is "AXStandardWindow") to {500, 250}' -e 'set size of (first window whose subrole is "AXStandardWindow") to {520, 420}' -e 'end tell' >/dev/null
+# Placed and checked (a document still opening can miss the first move or resize).
+doc_frame() {
+  osascript -e 'tell application "System Events" to tell process "TextEdit"' -e 'set w to first window whose subrole is "AXStandardWindow"' \
+    -e 'set {px, py} to position of w' -e 'set {sx, sy} to size of w' -e 'return (px as text) & "," & (py as text) & " " & (sx as text) & "x" & (sy as text)' -e 'end tell' 2>/dev/null
+}
+for _ in 1 2 3 4 5; do
+  osascript -e 'tell application "System Events" to tell process "TextEdit"' \
+    -e 'set position of (first window whose subrole is "AXStandardWindow") to {500, 250}' -e 'set size of (first window whose subrole is "AXStandardWindow") to {520, 420}' \
+    -e 'set position of (first window whose subrole is "AXStandardWindow") to {500, 250}' -e 'end tell' >/dev/null
+  sleep 0.3; [[ "$(doc_frame)" == "500,250 520x420" ]] && break
+done
 "$B" on >/dev/null; "$B" follow >/dev/null; sleep 1
-DOC="TextEdit 500,250 520x420"
+DOC="TextEdit $(doc_frame)"
 settle "document lit" 600 "$DOC"
 read -r _ _ SW SH <<<"$(osascript -e 'tell application "Finder" to get bounds of window of desktop' | tr -d ',')"
 

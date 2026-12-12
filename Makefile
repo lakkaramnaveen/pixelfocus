@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup test sanitize build universal run smoke scenarios edge notifications popups memory latency spaces overview windows energy install uninstall icon clean soak
+.PHONY: help setup test concurrency sanitize displays build universal run smoke scenarios edge notifications popups memory latency spaces overview windows energy install uninstall icon clean soak
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36mmake %-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -15,6 +15,9 @@ setup: ## Check the toolchain (Xcode Command Line Tools, Swift 5.9+, macOS 13+)
 
 test: ## Unit tests (pure core, no GUI needed)
 	swift test
+
+concurrency: ## Build with complete strict-concurrency checking; fails on any warning
+	@swift build -Xswiftc -strict-concurrency=complete 2>&1 | tee /dev/stderr | grep -qE "(warning|error):" && { echo "concurrency warnings"; exit 1; } || echo "strict concurrency: clean"
 
 sanitize: ## Unit tests under Address and Thread Sanitizer
 	swift test --sanitize=address
@@ -53,6 +56,9 @@ popups: build ## Dialogs and alerts of other apps and scripts: lit at once and w
 
 spaces: build ## Full screen, switching Spaces (⌃← / ⌃→), native tabs (~40 s, sends keys)
 	scripts/spaces.sh
+
+displays: build ## Two or more displays: the window lit on each, straddling, corners, built-in only (~40 s)
+	scripts/displays.sh
 
 overview: build ## Mission Control, App Exposé, Show Desktop: the black steps aside and comes back (~30 s)
 	scripts/overview.sh

@@ -45,6 +45,13 @@ jobs:
           echo "SIGN_IDENTITY=$ID" >> "$GITHUB_ENV"
       - name: Test
         run: swift test
+      - name: Strict concurrency (no warnings allowed)
+        # Every thread crossing is checked by the compiler (see ARCHITECTURE: main actor by default).
+        run: |
+          swift build -Xswiftc -strict-concurrency=complete 2>&1 | tee "$RUNNER_TEMP/strict.log"
+          if grep -E "(warning|error):" "$RUNNER_TEMP/strict.log"; then
+            echo "::error::Swift concurrency warnings (build with -strict-concurrency=complete)"; exit 1
+          fi
       - name: Test under Address Sanitizer
         run: swift test --sanitize=address
       - name: Test under Thread Sanitizer

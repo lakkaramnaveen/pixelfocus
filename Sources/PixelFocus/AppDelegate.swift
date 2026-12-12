@@ -307,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         focusTimerFire?.invalidate()
         focusTimerFire = nil
         guard let timer = focusTimer else { return }
-        let t = Timer(fire: timer.endsAt, interval: 0, repeats: false) { [weak self] _ in self?.checkFocusTimer() }
+        let t = Timer(fire: timer.endsAt, interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.checkFocusTimer() } }
         t.tolerance = 1
         RunLoop.main.add(t, forMode: .common)
         focusTimerFire = t
@@ -553,6 +553,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             r.savingsCalibrated = PowerMeter.hasBattery ? meter.isCalibrated : nil
             r.updateAvailable = updater.available.map { $0.version?.description ?? $0.tag }
             return r.lines().joined(separator: "\n")
+        case .displays:
+            return ScreenInfo.listing(ScreenInfo.current, builtInOnly: settings.builtInOnly,
+                                      uncovered: settings.uncoveredDisplays).joined(separator: "\n")
         case .savings:
             return meter.model.reportLines(now: Date(), currentWatts: meter.currentSavingsWatts,
                                            fullChargeWh: PowerMeter.read()?.fullChargeWh).joined(separator: "\n")
@@ -618,7 +621,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if install { installUpdateNow() } else { checkForUpdates() }
         case .darkness(let d): settings.opacity = d
         case .autoVideo(let m): settings.autoVideo = m
-        case .status, .doctor, .savings, .stats:
+        case .display(let i, let on):
+            if let err = setDisplay(i, on: on) { HUD.shared.show(err, duration: 3) }
+        case .status, .doctor, .savings, .stats, .displays:
             break   // answered by `remoteCommand` to the asker only, never broadcast
         case .quit: quit()
         case .uninstall:
@@ -918,8 +923,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func scheduleVideoRescan(after delay: TimeInterval) {
         videoRefreshTimer?.invalidate()
         let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
-            self?.videoRefreshTimer = nil
-            self?.rescanVideo()
+            MainActor.assumeIsolated {
+                self?.videoRefreshTimer = nil
+                self?.rescanVideo()
+            }
         }
         t.tolerance = delay * 0.25
         RunLoop.main.add(t, forMode: .common)
@@ -994,6 +1001,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func toggleKeepMenuBar() { settings.keepMenuBar.toggle() }
 
+    /// The menu's "Black Out Displays" items (tag: the display's number, from 1).
+    @objc func toggleDisplay(_ sender: NSMenuItem) {
+        let screens = ScreenInfo.current
+        guard screens.indices.contains(sender.tag - 1) else { return }
+        let s = screens[sender.tag - 1]
+        setDisplay(sender.tag, on: !s.isCovered(builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays))
+    }
+
+    /// Blacks out display `index` (1-based, as listed) or leaves it as is. Returns an error message.
+    @discardableResult
+    func setDisplay(_ index: Int, on: Bool) -> String? {
+        let screens = ScreenInfo.current
+        guard screens.indices.contains(index - 1) else { return "No display \(index) (there are \(screens.count))" }
+        let screen = screens[index - 1]
+        guard !screen.id.isEmpty else { return "macOS gives no identity for display \(index)" }
+        let r = ScreenInfo.setting(screen, covered: on, among: screens,
+                                   builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays)
+        if r.builtInOnly != settings.builtInOnly { settings.builtInOnly = r.builtInOnly }
+        if r.uncovered != settings.uncoveredDisplays { settings.uncoveredDisplays = r.uncovered }
+        hint("\(screen.name.isEmpty ? "Display \(index)" : screen.name): \(on ? "blacked out" : "left as is")")
+        return nil
+    }
+
     @objc func toggleLogin() {
         if let err = LoginItem.set(!LoginItem.isEnabled) { HUD.shared.show("Open at Login: \(err)", duration: 4) }
         if LoginItem.needsApproval { LoginItem.openSystemSettings() }
@@ -1037,7 +1067,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let at = recheckAt {
             let delay = max(0.1, at - ProcessInfo.processInfo.systemUptime)
-            let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.evaluateAutomation() }
+            let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.evaluateAutomation() } }
             RunLoop.main.add(t, forMode: .common)
             automationTimer = t
         }
@@ -1127,13 +1157,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Drops our reference when the window closes, so its SwiftUI view (and the view's timers,
     /// like the 1 s Accessibility check) are freed instead of firing in the background forever.
     /// Deferred one turn: never release a window from inside its own close.
-    private func releaseOnClose(_ w: NSWindow, clear: @escaping () -> Void) {
+    private func releaseOnClose(_ w: NSWindow, clear: @escaping @MainActor @Sendable () -> Void) {
         final class Box { var token: NSObjectProtocol? }
         let box = Box()
         box.token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
-            if let t = box.token { NotificationCenter.default.removeObserver(t) }
-            box.token = nil
-            DispatchQueue.main.async(execute: clear)
+            MainActor.assumeIsolated {
+                if let t = box.token { NotificationCenter.default.removeObserver(t) }
+                box.token = nil
+                DispatchQueue.main.async { clear() }
+            }
         }
     }
 

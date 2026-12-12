@@ -43,8 +43,11 @@ final class HUD {
 
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak p] in
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.35; p?.animator().alphaValue = 0 },
-                                                 completionHandler: { p?.orderOut(nil) })
+            MainActor.assumeIsolated {
+                guard let p else { return }
+                NSAnimationContext.runAnimationGroup({ $0.duration = 0.35; p.animator().alphaValue = 0 },
+                                                     completionHandler: { [weak p] in MainActor.assumeIsolated { p?.orderOut(nil) } })
+            }
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)

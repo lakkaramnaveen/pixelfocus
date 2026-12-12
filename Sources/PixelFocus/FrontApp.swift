@@ -31,18 +31,23 @@ enum FrontApp {
         guard tokens.isEmpty else { return }
         let nc = NSWorkspace.shared.notificationCenter
         tokens.append(nc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
-            if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
-                activated = app
-                activatedPID = app.processIdentifier
+            let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                if let app {
+                    activated = app
+                    activatedPID = app.processIdentifier
+                }
+                switches &+= 1
+                clickPoint = Self.recentClick()
             }
-            switches &+= 1
-            clickPoint = Self.recentClick()
         })
         // Forget an app that quit. (Asking `isTerminated` instead is a synchronous round trip to
         // LaunchServices on every call.)
         tokens.append(nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { n in
-            if let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-               let pid = activatedPID, app.processIdentifier == pid { activated = nil; activatedPID = nil }
+            let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                if let app, let pid = activatedPID, app.processIdentifier == pid { activated = nil; activatedPID = nil }
+            }
         })
     }
 

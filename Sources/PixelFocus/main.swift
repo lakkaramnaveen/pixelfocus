@@ -26,6 +26,9 @@ func printHelp() {
       deep-focus [minutes|end]
                           restricted session: only the front app works, Wi-Fi off
                           (no minutes = open the Deep Focus window; end asks to confirm)
+      displays            list the displays, numbered, and whether each is blacked out
+      display <n> <on|off>
+                          black out display n, or leave it as is (e.g. display 2 off)
       darkness <50-100>   set blackout strength in percent
       auto-video <off|battery|always>
                           black out automatically while a video plays
@@ -49,7 +52,8 @@ func printHelp() {
 /// Sends a query (`status`, `doctor`) to the running app and waits up to 2 s for its answer.
 func request(_ command: Command = .status) -> String? {
     let center = DistributedNotificationCenter.default()
-    var reply: String?
+    // Set by the observer, which runs on this (the main) thread while the run loop below spins.
+    nonisolated(unsafe) var reply: String?
     // A name of its own, so no other app can listen in on the answer (see CommandChannel).
     let name = CommandChannel.newReplyName()
     let observer = center.addObserver(forName: name, object: nil, queue: nil) { reply = $0.object as? String }
@@ -105,6 +109,15 @@ if let first = args.first {
                     .flatMap { try? JSONDecoder().decode(FocusStats.self, from: $0) } ?? FocusStats()
                 stats.convertLegacyKeys()
                 print(stats.reportLines(now: Date()).joined(separator: "\n"))
+            }
+        case .displays:
+            if running, let list = request(.displays) { print(list) }
+            else {
+                // Not running: what it would do, from the preferences.
+                let d = UserDefaults.standard
+                print(ScreenInfo.listing(MainActor.assumeIsolated { ScreenInfo.current }, builtInOnly: d.bool(forKey: "builtInOnly"),
+                                         uncovered: Set(d.array(forKey: "uncoveredDisplays") as? [String] ?? []))
+                    .joined(separator: "\n"))
             }
         case .doctor:
             if running, let report = request(.doctor) { print(report) }
@@ -162,9 +175,12 @@ if Bundle.main.bundleIdentifier == bundleID, launchCommand == nil,
     exit(0)
 }
 
-let app = NSApplication.shared
-FrontApp.start()   // before any other observer of app activations
-let delegate = AppDelegate(launchCommand: launchCommand)
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()
+// Top-level code runs on the main thread.
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    FrontApp.start()   // before any other observer of app activations
+    let delegate = AppDelegate(launchCommand: launchCommand)
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+}

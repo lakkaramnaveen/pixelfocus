@@ -41,7 +41,7 @@ final class Updater {
     /// it fires hourly with generous tolerance and returns at once unless a check is due).
     func start() {
         timer?.invalidate()
-        let t = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.autoCheck() }
+        let t = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.autoCheck() } }
         t.tolerance = 600
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -49,12 +49,12 @@ final class Updater {
         DispatchQueue.global(qos: .utility).async { Self.removeStaleStaging() }
     }
 
-    private static let stagingPrefix = ".PixelFocus-update-"
+    nonisolated private static let stagingPrefix = ".PixelFocus-update-"
 
     /// An update interrupted mid-way (crash, power loss, force quit) leaves its hidden staging
     /// folder, a whole copy of the app, beside the installed one. Removes those older than an
     /// hour (a younger one could belong to an update still unpacking).
-    static func removeStaleStaging(now: Date = Date()) {
+    nonisolated static func removeStaleStaging(now: Date = Date()) {
         let fm = FileManager.default
         let parent = Bundle.main.bundleURL.deletingLastPathComponent()
         guard let items = try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.creationDateKey]) else { return }
@@ -72,13 +72,13 @@ final class Updater {
 
     /// `userInitiated` checks report "up to date" and errors; automatic ones stay quiet unless
     /// there's something new.
-    func check(userInitiated: Bool, completion: ((UpdateCheck.Outcome?) -> Void)? = nil) {
+    func check(userInitiated: Bool, completion: (@MainActor @Sendable (UpdateCheck.Outcome?) -> Void)? = nil) {
         guard state != .checking, state != .downloading else { return }
         let previous = state
         state = .checking
-        session.dataTask(with: UpdateCheck.latestURL) { [weak self] data, response, error in
+        // Held until the answer arrives (the updater lives as long as the app anyway).
+        session.dataTask(with: UpdateCheck.latestURL) { data, response, error in
             DispatchQueue.main.async {
-                guard let self else { return }
                 let ok = (response as? HTTPURLResponse)?.statusCode == 200
                 guard ok, let data, let release = ReleaseInfo.parse(data) else {
                     self.state = previous
@@ -114,7 +114,7 @@ final class Updater {
     /// Downloads, verifies and swaps in `release`. On success calls `relaunch`, which quits the
     /// app (non-zero under the login agent, so launchd starts the new copy; otherwise a helper
     /// opens it). On failure the installed app is left as it was.
-    func install(_ release: ReleaseInfo, relaunch: @escaping () -> Void) {
+    func install(_ release: ReleaseInfo, relaunch: @escaping @MainActor @Sendable () -> Void) {
         guard let asset = release.appZip, let version = release.version else {
             onMessage?("This release has no app download · opening the release page")
             NSWorkspace.shared.open(release.page)
@@ -126,7 +126,7 @@ final class Updater {
         }
         state = .downloading
         onMessage?("Downloading PixelFocus \(version)…")
-        session.downloadTask(with: asset.url) { [weak self] tmp, response, error in
+        session.downloadTask(with: asset.url) { tmp, response, error in
             // `tmp` is deleted when this handler returns, so move it out synchronously here.
             var zip: URL?
             if let tmp, (response as? HTTPURLResponse)?.statusCode == 200 {
@@ -138,7 +138,6 @@ final class Updater {
                 return Self.unpackAndVerify(zip: z, version: version)
             } ?? .failure(.download(error?.localizedDescription ?? "the download failed"))
             DispatchQueue.main.async {
-                guard let self else { return }
                 switch result.flatMap(Self.swapIn) {
                 case .success:
                     self.onMessage?("Updated to \(version) · restarting…")
@@ -162,7 +161,7 @@ final class Updater {
     }
 
     /// Unzips into a hidden folder beside the installed app and checks what came out.
-    private static func unpackAndVerify(zip: URL, version: AppVersion) -> Result<URL, UpdateError> {
+    nonisolated private static func unpackAndVerify(zip: URL, version: AppVersion) -> Result<URL, UpdateError> {
         let fm = FileManager.default
         let parent = Bundle.main.bundleURL.deletingLastPathComponent()
         let staging = parent.appendingPathComponent(stagingPrefix + UUID().uuidString)
@@ -206,7 +205,7 @@ final class Updater {
     }
 
     @discardableResult
-    private static func run(_ tool: String, _ args: [String]) -> Int32 {
+    nonisolated private static func run(_ tool: String, _ args: [String]) -> Int32 {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args

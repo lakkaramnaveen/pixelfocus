@@ -21,13 +21,12 @@ section() { echo; echo "$1"; }
 st() { "$BIN" status 2>/dev/null; }
 # Pin / add act on the window in front. Bring the terminal running this script to the front so
 # those checks don't depend on what the person at the Mac is doing (desktop, a panel, another app).
+# The app in front when the test started (usually your terminal), not guessed from TERM_PROGRAM
+# (unset when run from an editor or an agent: nothing was brought forward, and pinning found no window).
+FRONT_APP=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier)' 2>/dev/null)
 front_terminal() {
-  local app
-  case "${TERM_PROGRAM:-}" in
-    Apple_Terminal) app=Terminal ;; iTerm.app) app=iTerm ;; WezTerm) app=WezTerm ;; ghostty) app=Ghostty ;;
-    vscode) app="Visual Studio Code" ;; *) return 0 ;;
-  esac
-  osascript -e "tell application \"$app\" to activate" >/dev/null 2>&1 || true
+  [[ -n "$FRONT_APP" && "$FRONT_APP" != com.pixelfocus.app ]] || return 0
+  osascript -e "tell application id \"$FRONT_APP\" to activate" >/dev/null 2>&1 || true
   sleep 0.5
 }
 alive() { pgrep -x PixelFocus >/dev/null && echo yes || echo no; }

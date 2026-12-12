@@ -1,0 +1,83 @@
+import XCTest
+@testable import PixelFocusCore
+
+/// Turning the black off on one display at a time (menu, Settings, `pixelfocus display <n> off`).
+final class DisplayChoiceTests: XCTestCase {
+    let builtIn = ScreenInfo(frame: CGRect(x: 0, y: 0, width: 1728, height: 1117), menuBarHeight: 33,
+                             isBuiltIn: true, id: "B", name: "Built-in Retina Display")
+    let samsung = ScreenInfo(frame: CGRect(x: 1728, y: 37, width: 1920, height: 1080), menuBarHeight: 0,
+                             id: "S", name: "SAMSUNG")
+    let dell = ScreenInfo(frame: CGRect(x: -2560, y: 0, width: 2560, height: 1440), menuBarHeight: 0,
+                          id: "D", name: "DELL")
+    var all: [ScreenInfo] { [builtIn, samsung, dell] }
+
+    func testEveryDisplayByDefault() {
+        XCTAssertEqual(ScreenInfo.toCover(all, builtInOnly: false).map(\.id), ["B", "S", "D"])
+    }
+
+    func testOneDisplaySwitchedOff() {
+        XCTAssertEqual(ScreenInfo.toCover(all, builtInOnly: false, uncovered: ["S"]).map(\.id), ["B", "D"])
+        XCTAssertFalse(samsung.isCovered(builtInOnly: false, uncovered: ["S"]))
+        XCTAssertTrue(dell.isCovered(builtInOnly: false, uncovered: ["S"]))
+    }
+
+    func testBuiltInOnlyStillWorks() {
+        XCTAssertEqual(ScreenInfo.toCover(all, builtInOnly: true).map(\.id), ["B"])
+        // The built-in one can be switched off too: then nothing is blacked out.
+        XCTAssertEqual(ScreenInfo.toCover(all, builtInOnly: true, uncovered: ["B"]).map(\.id), [])
+    }
+
+    func testDisplayWithoutIdentityIsAlwaysCovered() {
+        let unknown = ScreenInfo(frame: .zero, menuBarHeight: 0)
+        XCTAssertTrue(unknown.isCovered(builtInOnly: false, uncovered: [""]))
+    }
+
+    func testSwitchingOffAndOn() {
+        var r = ScreenInfo.setting(samsung, covered: false, among: all, builtInOnly: false, uncovered: [])
+        XCTAssertEqual(r.uncovered, ["S"]); XCTAssertFalse(r.builtInOnly)
+        r = ScreenInfo.setting(samsung, covered: true, among: all, builtInOnly: false, uncovered: r.uncovered)
+        XCTAssertEqual(r.uncovered, [])
+    }
+
+    /// "Built-in only" on, then one external display switched on: only that one joins, the
+    /// other external displays stay as they were.
+    func testSwitchingAnExternalOnWhileBuiltInOnly() {
+        let r = ScreenInfo.setting(samsung, covered: true, among: all, builtInOnly: true, uncovered: [])
+        XCTAssertFalse(r.builtInOnly)
+        XCTAssertEqual(r.uncovered, ["D"])
+        XCTAssertEqual(ScreenInfo.toCover(all, builtInOnly: r.builtInOnly, uncovered: r.uncovered).map(\.id), ["B", "S"])
+    }
+
+    func testSwitchingTheBuiltInOffWhileBuiltInOnlyKeepsIt() {
+        let r = ScreenInfo.setting(builtIn, covered: false, among: all, builtInOnly: true, uncovered: [])
+        XCTAssertTrue(r.builtInOnly)
+        XCTAssertEqual(r.uncovered, ["B"])
+    }
+
+    func testListing() {
+        let lines = ScreenInfo.listing(all, builtInOnly: false, uncovered: ["S"])
+        XCTAssertEqual(lines, [
+            "1  Built-in Retina Display (built-in, 1728×1117): blacked out",
+            "2  SAMSUNG (1920×1080): left as is",
+            "3  DELL (2560×1440): blacked out",
+        ])
+        let unnamed = ScreenInfo(frame: CGRect(x: 0, y: 0, width: 800, height: 600), menuBarHeight: 0)
+        XCTAssertEqual(ScreenInfo.listing([unnamed], builtInOnly: false, uncovered: []), ["1  Display 1 (800×600): blacked out"])
+    }
+
+    func testCommands() {
+        XCTAssertEqual(Command(arguments: ["displays"]), .displays)
+        XCTAssertEqual(Command(arguments: ["display", "2", "off"]), .display(index: 2, on: false))
+        XCTAssertEqual(Command(arguments: ["display", "1", "ON"]), .display(index: 1, on: true))
+        XCTAssertEqual(Command(arguments: ["display:3:on"]), .display(index: 3, on: true))
+        XCTAssertEqual(Command(url: URL(string: "pixelfocus://display?value=2:off")!), .display(index: 2, on: false))
+        for c in [Command.displays, .display(index: 2, on: false), .display(index: 16, on: true)] {
+            XCTAssertEqual(Command(arguments: [c.wireValue]), c, "wire round trip of \(c)")
+        }
+        for bad in [["display"], ["display", "2"], ["display", "0", "on"], ["display", "17", "off"],
+                    ["display", "x", "on"], ["display", "2", "maybe"], ["display:2"], ["display:2:on:extra"],
+                    ["display", "2", "on", "extra"]] {
+            XCTAssertNil(Command(arguments: bad), "\(bad) must be rejected")
+        }
+    }
+}

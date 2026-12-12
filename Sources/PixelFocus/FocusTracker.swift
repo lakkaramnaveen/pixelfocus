@@ -59,7 +59,7 @@ final class FocusTracker {
         pacer.breakAfter = breakReminders ? 50 * 60 : 0
         handle(pacer.start(at: Date()))
         guard timer == nil else { return }
-        let t = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in self?.tick() }
+        let t = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         t.tolerance = 5
         RunLoop.main.add(t, forMode: .common)
         timer = t

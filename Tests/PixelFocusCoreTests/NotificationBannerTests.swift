@@ -176,4 +176,20 @@ final class NotificationBannerLaneTests: XCTestCase {
         let nowhere = CGRect(x: -900, y: 5000, width: 344, height: 58)
         XCTAssertEqual(NotificationBanners.lane(of: nowhere, screens: [screen, right]), nowhere)
     }
+
+    /// A display to the right (here a 1080p monitor beside a 1728-wide Retina display): a banner
+    /// sliding in crosses it, mostly over it at first. Its own display is the left one: the row
+    /// there is lit, and the part over the other display too.
+    func testSlidingInAcrossADisplayToTheRight() {
+        let builtIn = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        let external = CGRect(x: 1728, y: 37, width: 1920, height: 1080)
+        let card = CGRect(x: 1637, y: 1010, width: 344, height: 58)   // 91 pt on the built-in, 253 beyond
+        let areas = NotificationBanners.areas(of: .init(card: card), screens: [builtIn, external])
+        XCTAssertEqual(areas.map(\.rect), [CGRect(x: 1368, y: 1010, width: 360, height: 58),
+                                           CGRect(x: 1728, y: 1010, width: 253, height: 58)])
+        // At rest on its own display: the card with its corners, as with one display.
+        let rest = CGRect(x: 1368, y: 1010, width: 344, height: 58)
+        XCTAssertEqual(NotificationBanners.areas(of: .init(card: rest), screens: [builtIn, external]).map(\.cornerRadius),
+                       [NotificationBanners.cornerRadius])
+    }
 }

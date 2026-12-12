@@ -21,6 +21,11 @@ public enum Command: Equatable {
     case login(Bool)
     /// Per-app rule: behavior nil = remove the rule. `pixelfocus app <bundle-id> <window|video|off|remove> [darkness]`
     case appRule(bundleID: String, behavior: AppBehavior?, darkness: Double?)
+    /// Lists the displays and whether each is blacked out. `pixelfocus displays`
+    case displays
+    /// Blacks out display `index` (1-based, as `displays` numbers them) or leaves it as is.
+    /// `pixelfocus display 2 off`
+    case display(index: Int, on: Bool)
 
 
     /// Parses CLI-style input: `["on"]`, `["darkness", "80"]`, or the wire form `["darkness:0.8"]`.
@@ -33,6 +38,11 @@ public enum Command: Equatable {
                 : arguments[0].dropFirst(4).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             guard let rule = Command.parseAppRule(fields) else { return nil }
             self = rule
+            return
+        }
+        // `display <n> <on|off>`: two values, sent as `display:<n>:<on|off>`.
+        if first == "display", arguments.count == 3 {
+            self.init(name: "display", value: "\(arguments[1]):\(arguments[2])")
             return
         }
         // Keep empty pieces: "" or ":" must parse to "unknown", never index into an empty array.
@@ -118,6 +128,15 @@ public enum Command: Equatable {
             case "off", "false", "0", "no": self = .login(false)
             default: return nil
             }
+        case "displays", "screens": self = .displays
+        case "display", "screen":
+            let f = (value ?? "").split(separator: ":").map { $0.lowercased() }
+            guard f.count == 2, let i = Int(f[0]), (1...16).contains(i) else { return nil }
+            switch f[1] {
+            case "on", "true", "1", "yes": self = .display(index: i, on: true)
+            case "off", "false", "0", "no": self = .display(index: i, on: false)
+            default: return nil
+            }
         case "auto-video", "autovideo":
             switch value?.lowercased() {
             case "off": self = .autoVideo(.off)
@@ -169,6 +188,7 @@ public enum Command: Equatable {
         case .deepFocusEnd: return "deep-focus:end"
         case .login(let on): return "login:\(on ? "on" : "off")"
         case .update(let install): return install ? "update:install" : "update"
+        case .display(let i, let on): return "display:\(i):\(on ? "on" : "off")"
         case .appRule(let id, let b, let d):
             let name: String
             switch b { case .window?: name = "window"; case .videoPlayer?: name = "video"; case .noBlackout?: name = "off"; case nil: name = "remove" }

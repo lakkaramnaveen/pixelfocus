@@ -151,6 +151,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let mb = item("Keep Menu Bar Visible", #selector(AppDelegate.toggleKeepMenuBar))
         mb.state = s.keepMenuBar ? .on : .off
         menu.addItem(mb)
+        // More than one display: each can be left as it is (a presentation, a second screen
+        // you're watching), with a checkmark for those blacked out.
+        let screens = ScreenInfo.current
+        if screens.count > 1 {
+            let parent = NSMenuItem(title: "Black Out Displays", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            for (i, screen) in screens.enumerated() {
+                let d = item(screen.name.isEmpty ? "Display \(i + 1)" : screen.name, #selector(AppDelegate.toggleDisplay(_:)))
+                d.tag = i + 1
+                d.state = screen.isCovered(builtInOnly: s.builtInOnly, uncovered: s.uncoveredDisplays) ? .on : .off
+                d.toolTip = screen.isBuiltIn ? "This Mac's display" : "\(Int(screen.frame.width))×\(Int(screen.frame.height))"
+                sub.addItem(d)
+            }
+            parent.submenu = sub
+            menu.addItem(parent)
+        }
         let login = item("Open at Login", #selector(AppDelegate.toggleLogin))
         login.state = LoginItem.isEnabled ? .on : .off
         menu.addItem(login)

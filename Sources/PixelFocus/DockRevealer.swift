@@ -67,7 +67,7 @@ final class DockRevealer {
         strips.forEach { $0.orderOut(nil) }   // inside the hole now; the Dock needs the pointer
         onChange?(area)
         exitTimer?.invalidate()
-        let t = Timer(timeInterval: 0.125, repeats: true) { [weak self] _ in self?.checkPointer() }
+        let t = Timer(timeInterval: 0.125, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkPointer() } }
         t.tolerance = 0.03
         RunLoop.main.add(t, forMode: .common)
         exitTimer = t

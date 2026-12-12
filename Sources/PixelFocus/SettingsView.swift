@@ -185,6 +185,7 @@ struct SettingsView: View {
                 Toggle("Keep menu bar visible (clock, battery, Wi-Fi)", isOn: $settings.keepMenuBar)
                 Toggle("Black out only the built-in display", isOn: $settings.builtInOnly)
                     .help("External monitors stay normal: they don't run on the battery. With the lid closed, nothing is blacked out.")
+                DisplayToggles(settings: settings)
                 Toggle("Match rounded window corners", isOn: $settings.roundCorners)
                     .help("Blacks out the desktop that would show through the window's rounded corners.")
                 Toggle("Show the Dock when you point at it", isOn: $settings.revealDock)
@@ -364,6 +365,36 @@ struct AppRulesSection: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
         } else {
             Image(systemName: "app").frame(width: 18, height: 18)
+        }
+    }
+}
+
+/// With more than one display: a switch per display (also in the menu: Black Out Displays).
+private struct DisplayToggles: View {
+    @ObservedObject var settings: Settings
+    @State private var screens = ScreenInfo.current
+
+    var body: some View {
+        Group {
+            if screens.count > 1 {
+                ForEach(Array(screens.enumerated()), id: \.offset) { i, screen in
+                    Toggle(isOn: Binding(
+                        get: { screen.isCovered(builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays) },
+                        set: { on in
+                            let r = ScreenInfo.setting(screen, covered: on, among: screens,
+                                                       builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays)
+                            settings.builtInOnly = r.builtInOnly
+                            settings.uncoveredDisplays = r.uncovered
+                        })) {
+                        Text("Black out \(screen.name.isEmpty ? "display \(i + 1)" : screen.name)")
+                    }
+                    .disabled(screen.id.isEmpty)
+                    .padding(.leading, 16)
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            screens = ScreenInfo.current
         }
     }
 }

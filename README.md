@@ -82,6 +82,7 @@ Unplug, play a video, and choose **Measure Power Savings…** once. It switches 
 - Clicks on the black area: blocked (default) or passed through
 - Double-click black to exit
 - On-screen hints
+- More than one display: choose which are blacked out (menu → Black Out Displays)
 - Custom shortcuts (any key plus ⌘, ⌃ or ⌥)
 
 ### Terminal
@@ -93,6 +94,8 @@ pixelfocus pin | follow | crop | video | add
 pixelfocus app <bundle-id> <window|video|off|remove> [darkness]
 pixelfocus deep-focus [minutes|end]
 pixelfocus darkness 80
+pixelfocus displays             # list displays (numbered) and which are blacked out
+pixelfocus display 2 off        # leave display 2 as it is (on: black it out again)
 pixelfocus auto-video off | battery | always
 pixelfocus measure
 pixelfocus settings | status | quit | --version

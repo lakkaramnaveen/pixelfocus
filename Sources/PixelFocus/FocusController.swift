@@ -139,6 +139,11 @@ final class FocusController {
             self.lastChange = self.now
             self.pullNextTick()
         }
+        NotificationBannerLocator.onLateAnswer = { [weak self] in
+            guard let self, self.isActive else { return }
+            SystemWindowSource.invalidateSnapshot()
+            self.refresh()
+        }
         notificationEvents.onChange = { [weak self] _ in
             NotificationBannerLocator.invalidate()
             guard let self, self.isActive else { return }
@@ -149,8 +154,8 @@ final class FocusController {
         }
         let ws = NSWorkspace.shared.notificationCenter
         let nc = NotificationCenter.default
-        func on(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping () -> Void) {
-            tokens.append(c.addObserver(forName: n, object: nil, queue: .main) { _ in f() })
+        func on(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping @MainActor @Sendable () -> Void) {
+            tokens.append(c.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { f() } })
         }
         on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in
             guard let self else { return }
@@ -180,7 +185,7 @@ final class FocusController {
         }
     }
 
-    deinit { tokens.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) } }
+    deinit { MainActor.assumeIsolated { tokens.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) } } }
 
     var statusDescription: String { isEnabled ? "on (\(mode.name))" : "off" }
 
@@ -416,9 +421,11 @@ final class FocusController {
                 // that refresh can still see it): look every 0.1 s while one is up.
                 overviewTimer?.invalidate()
                 let t = Timer(timeInterval: Self.overviewCheckInterval, repeats: true) { [weak self] _ in
-                    guard let self, self.isActive, self.overviewHidden else { return }
-                    SystemWindowSource.invalidateSnapshot()
-                    self.refresh()
+                    MainActor.assumeIsolated {
+                        guard let self, self.isActive, self.overviewHidden else { return }
+                        SystemWindowSource.invalidateSnapshot()
+                        self.refresh()
+                    }
                 }
                 t.tolerance = 0.02
                 RunLoop.main.add(t, forMode: .common)
@@ -466,7 +473,7 @@ final class FocusController {
             holes = result.holes
             needsApply = false
             lastChange = now
-            let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly)
+            let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays)
             let keepMenuBar = settings.keepMenuBar || forceMenuBar
             let drawn = modeLead + lead
             let lit = drawn.map(\.rect) + (dockArea.map { [$0] } ?? [])
@@ -517,11 +524,16 @@ final class FocusController {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.popupFollowInterval, execute: w)
     }
 
+    /// The displays the Dock's hot strips were put on.
+    private var dockScreens: [CGRect] = []
+
     /// Hot strips at the Dock's edge while the blackout is showing and the setting is on.
     private func syncDock() {
         let want = settings.revealDock && isActive && !blackoutPaused && !overviewHidden
-        if want && (!dock.isInstalled || dock.dockMoved) {
-            let covered = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly).map(\.frame)
+        let covered = want ? ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays).map(\.frame) : []
+        // Also when the displays being blacked out change (one switched off or on).
+        if want && (!dock.isInstalled || dock.dockMoved || covered != dockScreens) {
+            dockScreens = covered
             dock.install(screens: NSScreen.screens.filter { covered.contains($0.frame) })
         } else if !want && dock.isInstalled {
             dock.remove()
@@ -539,8 +551,10 @@ final class FocusController {
         timer?.invalidate(); timer = nil
         guard isActive, let interval = nextInterval else { return }
         let t = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-            self?.refresh()
-            self?.scheduleNext()
+            MainActor.assumeIsolated {
+                self?.refresh()
+                self?.scheduleNext()
+            }
         }
         t.tolerance = interval * 0.25   // lets macOS coalesce wakeups
         RunLoop.main.add(t, forMode: .common)

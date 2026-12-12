@@ -1,7 +1,7 @@
 import Foundation
 
 /// One reading from the AppleSmartBattery IORegistry entry (readable without admin rights).
-public struct BatteryReading: Equatable {
+public struct BatteryReading: Equatable, Sendable {
     /// Power drawn from the battery in watts (0 when on AC).
     public var watts: Double
     public var onBattery: Bool

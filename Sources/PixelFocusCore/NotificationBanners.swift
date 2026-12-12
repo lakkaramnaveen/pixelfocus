@@ -106,12 +106,17 @@ public enum NotificationBanners {
     public static func areas(of banner: Banner, screens: [CGRect]) -> [Area] {
         let card = banner.card
         let close = banner.closeButton.map { Area(rect: $0) }
-        guard let screen = screens.max(by: { overlapX($0, card) < overlapX($1, card) }),
-              overlapX(screen, card) > 0 else { return [Area(rect: card)] + (close.map { [$0] } ?? []) }
+        // Its display: banners slide in from (and out to) the right edge of the display they rest
+        // on, so with a display to the right, one sliding in crosses it, mostly over it at first.
+        // The leftmost display it overlaps is its own (picking the one it overlaps most lit the
+        // other display's part and left the visible part black: measured, ~80 ms per banner).
+        let overlapped = screens.filter { overlapX($0, card) > 0 }
+        guard let screen = overlapped.min(by: { $0.minX < $1.minX }) else { return [Area(rect: card)] + (close.map { [$0] } ?? []) }
         if abs(card.maxX - (screen.maxX - restMargin)) <= 1.5 {
             return [Area(rect: card, cornerRadius: cornerRadius)] + (close.map { [$0] } ?? [])
         }
-        return [Area(rect: lane(of: card, screens: [screen]))] + (close.map { [$0] } ?? [])
+        let across = overlapped.filter { $0 != screen }.map { Area(rect: card.intersection($0)) }
+        return [Area(rect: lane(of: card, screens: [screen]))] + across + (close.map { [$0] } ?? [])
     }
 
     /// A banner's row, from where it comes to rest (`restMargin` from the edge) out to the edge,

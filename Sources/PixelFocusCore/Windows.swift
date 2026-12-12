@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// A normal (layer-0) application window, in AppKit global coordinates
 /// (origin at the bottom-left of the primary display, y pointing up).
-public struct WindowInfo: Equatable {
+public struct WindowInfo: Equatable, Sendable {
     public let id: UInt32
     public let pid: Int32
     public let frame: CGRect

@@ -1,21 +1,57 @@
 import CoreGraphics
 
 /// The parts of a display that matter for layout.
-public struct ScreenInfo: Equatable {
+public struct ScreenInfo: Equatable, Sendable {
     public var frame: CGRect
     /// Height of the menu bar strip at the top (0 when it auto-hides).
     public var menuBarHeight: CGFloat
     /// The laptop's own panel (the only one whose backlight runs on the battery).
     public var isBuiltIn: Bool
+    /// The display's identity, the same across reboots and reconnecting (macOS's display UUID);
+    /// "" when unknown.
+    public var id: String
+    /// What macOS calls it ("Built-in Retina Display", the monitor's model name).
+    public var name: String
 
-    public init(frame: CGRect, menuBarHeight: CGFloat, isBuiltIn: Bool = false) {
+    public init(frame: CGRect, menuBarHeight: CGFloat, isBuiltIn: Bool = false, id: String = "", name: String = "") {
         self.frame = frame; self.menuBarHeight = max(0, menuBarHeight); self.isBuiltIn = isBuiltIn
+        self.id = id; self.name = name
     }
 
     /// The displays to black out. With "built-in display only", external monitors stay normal
-    /// (they don't draw from the battery); with the lid closed that means none.
-    public static func toCover(_ screens: [ScreenInfo], builtInOnly: Bool) -> [ScreenInfo] {
-        builtInOnly ? screens.filter(\.isBuiltIn) : screens
+    /// (they don't draw from the battery); with the lid closed that means none. `uncovered`: the
+    /// displays you switched off one by one (by `id`), from the menu, Settings or the CLI.
+    public static func toCover(_ screens: [ScreenInfo], builtInOnly: Bool, uncovered: Set<String> = []) -> [ScreenInfo] {
+        screens.filter { (!builtInOnly || $0.isBuiltIn) && ($0.id.isEmpty || !uncovered.contains($0.id)) }
+    }
+
+    /// Whether this display is blacked out under those settings.
+    public func isCovered(builtInOnly: Bool, uncovered: Set<String>) -> Bool {
+        !Self.toCover([self], builtInOnly: builtInOnly, uncovered: uncovered).isEmpty
+    }
+
+    /// The settings after switching `screen` on or off, among `screens`. "Built-in display only" is
+    /// folded in: switching an external display on while it's set turns it off and keeps the other
+    /// external displays uncovered, so nothing else changes.
+    public static func setting(_ screen: ScreenInfo, covered: Bool, among screens: [ScreenInfo],
+                               builtInOnly: Bool, uncovered: Set<String>) -> (builtInOnly: Bool, uncovered: Set<String>) {
+        var u = uncovered, only = builtInOnly
+        if only && covered && !screen.isBuiltIn {
+            only = false
+            u.formUnion(screens.filter { !$0.isBuiltIn && !$0.id.isEmpty }.map(\.id))
+        }
+        guard !screen.id.isEmpty else { return (only, u) }
+        if covered { u.remove(screen.id) } else { u.insert(screen.id) }
+        return (only, u)
+    }
+
+    /// One line per display for `pixelfocus displays`, numbered as `display <n> on|off` takes them.
+    public static func listing(_ screens: [ScreenInfo], builtInOnly: Bool, uncovered: Set<String>) -> [String] {
+        screens.enumerated().map { i, s in
+            let kind = s.isBuiltIn ? "built-in, " : ""
+            let state = s.isCovered(builtInOnly: builtInOnly, uncovered: uncovered) ? "blacked out" : "left as is"
+            return "\(i + 1)  \(s.name.isEmpty ? "Display \(i + 1)" : s.name) (\(kind)\(Int(s.frame.width))×\(Int(s.frame.height))): \(state)"
+        }
     }
 }
 

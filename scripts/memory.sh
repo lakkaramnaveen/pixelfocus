@@ -23,9 +23,9 @@ fi
 H="$TMP/edge-helper"
 source scripts/tool.sh
 tool edge-helper "$H" || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
-case "${TERM_PROGRAM:-}" in
-  Apple_Terminal) TERMAPP=Terminal ;; iTerm.app) TERMAPP=iTerm2 ;; *) TERMAPP=Finder ;;
-esac
+# The app in front now (usually your terminal): given back at the end, and used as "another app".
+TERMAPP=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null)
+case "$TERMAPP" in ""|TextEdit|PixelFocus) TERMAPP=Finder ;; esac
 
 # Whatever copy is running now is handed back afterwards, as it was (focus on stays on).
 RUNNING=""

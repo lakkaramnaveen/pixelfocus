@@ -4,7 +4,7 @@ import IOKit.ps
 /// Reports switches between battery and AC power.
 final class PowerMonitor {
     var onChange: ((_ onBattery: Bool) -> Void)?
-    private var source: CFRunLoopSource?
+    nonisolated(unsafe) private var source: CFRunLoopSource?   // also read by deinit
     private(set) var onBattery = PowerMonitor.currentlyOnBattery()
 
     static func currentlyOnBattery() -> Bool {
@@ -18,7 +18,8 @@ final class PowerMonitor {
         let context = Unmanaged.passUnretained(self).toOpaque()
         source = IOPSNotificationCreateRunLoopSource({ ctx in
             guard let ctx else { return }
-            Unmanaged<PowerMonitor>.fromOpaque(ctx).takeUnretainedValue().powerChanged()
+            // On the main run loop (where the source is added).
+            MainActor.assumeIsolated { Unmanaged<PowerMonitor>.fromOpaque(ctx).takeUnretainedValue().powerChanged() }
         }, context)?.takeRetainedValue()
         if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode) }
     }

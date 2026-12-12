@@ -1,3 +1,4 @@
+@preconcurrency import ApplicationServices
 import AppKit
 
 /// Tells the controller the moment the front app's windows change: another window of the app
@@ -66,7 +67,7 @@ final class WindowEventWatcher {
     /// Registering talks to the app (one round trip per notification and per window, each up to
     /// 0.1 s if it's slow): off the main thread, or an app slow to come forward (Finder at the end
     /// of Show Desktop, measured: ~0.3 s) froze the black meanwhile. One queue, in order.
-    private static let queue = DispatchQueue(label: "PixelFocus.WindowEventWatcher", qos: .userInitiated)
+    nonisolated private static let queue = DispatchQueue(label: "PixelFocus.WindowEventWatcher", qos: .userInitiated)
     /// Bumped by every `attach` and `stop`: a registration that finishes for an older one is undone.
     private var generation = 0
     private var registering = false
@@ -77,10 +78,12 @@ final class WindowEventWatcher {
         attempts += 1
         generation += 1
         let gen = generation, names = watched
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        // Only passed back to the callback, which runs on the main thread.
+        nonisolated(unsafe) let refcon = Unmanaged.passUnretained(self).toOpaque()
         registering = true
-        Self.queue.async {
-            let result = Self.register(pid, names: names, refcon: refcon)
+        Self.queue.async { [weak self] in
+            // CF objects, safe to hand over: only used on the main thread from here on.
+            nonisolated(unsafe) let result = Self.register(pid, names: names, refcon: refcon)
             DispatchQueue.main.async { [weak self] in
                 guard let self, gen == self.generation, self.wanted == pid else {
                     if let r = result { Self.queue.async { Self.unregister(r.observer, r.app, names: names) } }
@@ -90,8 +93,10 @@ final class WindowEventWatcher {
                 guard let (obs, app) = result else {
                     if self.attempts <= Self.retryDelays.count {
                         let t = Timer(timeInterval: Self.retryDelays[self.attempts - 1], repeats: false) { [weak self] _ in
-                            guard let self, self.wanted == pid, self.pid == nil else { return }
-                            self.attach()
+                            MainActor.assumeIsolated {
+                                guard let self, self.wanted == pid, self.pid == nil else { return }
+                                self.attach()
+                            }
                         }
                         RunLoop.main.add(t, forMode: .common)
                         self.retry = t
@@ -113,16 +118,19 @@ final class WindowEventWatcher {
     }
 
     /// Sets up an observer (on `queue`); nil if the app isn't ready or isn't answering.
-    private static func register(_ pid: pid_t, names: [String], refcon: UnsafeMutableRawPointer) -> (observer: AXObserver, app: AXUIElement)? {
+    nonisolated private static func register(_ pid: pid_t, names: [String], refcon: UnsafeMutableRawPointer) -> (observer: AXObserver, app: AXUIElement)? {
         var obs: AXObserver?
+        // Called on the main thread: the observer's source is on the main run loop.
         let callback: AXObserverCallback = { observer, element, name, refcon in
             guard let refcon else { return }
-            let watcher = Unmanaged<WindowEventWatcher>.fromOpaque(refcon).takeUnretainedValue()
+            nonisolated(unsafe) let ref = refcon
             if name as String == kAXWindowCreatedNotification {
-                WindowEventWatcher.queue.async { WindowEventWatcher.watchClosing(element, observer: observer, refcon: refcon) }
+                WindowEventWatcher.queue.async { WindowEventWatcher.watchClosing(element, observer: observer, refcon: ref) }
             }
             let moved = [kAXWindowMovedNotification, kAXWindowResizedNotification].contains(name as String)
-            watcher.fire(moved: moved)
+            MainActor.assumeIsolated {
+                Unmanaged<WindowEventWatcher>.fromOpaque(ref).takeUnretainedValue().fire(moved: moved)
+            }
         }
         guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return nil }
         let app = AXUIElementCreateApplication(pid)
@@ -139,7 +147,7 @@ final class WindowEventWatcher {
         return (obs, app)
     }
 
-    private static func unregister(_ obs: AXObserver, _ app: AXUIElement, names: [String]) {
+    nonisolated private static func unregister(_ obs: AXObserver, _ app: AXUIElement, names: [String]) {
         for n in names { AXObserverRemoveNotification(obs, app, n as CFString) }
     }
 
@@ -148,7 +156,7 @@ final class WindowEventWatcher {
     /// window's registration goes with it. On `queue`.
     /// False if the app stopped answering (no use trying its other windows).
     @discardableResult
-    private static func watchClosing(_ window: AXUIElement, observer: AXObserver, refcon: UnsafeMutableRawPointer) -> Bool {
+    nonisolated private static func watchClosing(_ window: AXUIElement, observer: AXObserver, refcon: UnsafeMutableRawPointer) -> Bool {
         // The timeout is per element: a window would otherwise wait the process-wide 0.5 s
         // (VideoLocator) on an app that hangs just after opening it.
         AXUIElementSetMessagingTimeout(window, 0.1)
@@ -175,7 +183,7 @@ final class WindowEventWatcher {
         pid = nil
     }
 
-    deinit { stop() }
+    deinit { MainActor.assumeIsolated { stop() } }   // owned and released on the main thread
 
     /// The window server can still report the old window order just after the app announces the
     /// change, so the first refresh may see nothing new: look again a few times after the last
@@ -196,9 +204,11 @@ final class WindowEventWatcher {
         settleTimers = Self.settleDelays.enumerated().map { i, d in
             let last = i == Self.settleDelays.count - 1
             let t = Timer(timeInterval: d, repeats: false) { [weak self] _ in
-                guard let self else { return }
-                self.onChange?(self.burstMoved)
-                if last { self.settleTimers = []; self.burstMoved = false }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.onChange?(self.burstMoved)
+                    if last { self.settleTimers = []; self.burstMoved = false }
+                }
             }
             RunLoop.main.add(t, forMode: .common)
             return t
@@ -212,10 +222,12 @@ final class WindowEventWatcher {
         // Too soon after the last one: make sure the burst's final position is applied.
         guard trailing == nil else { return }
         let t = Timer(timeInterval: minInterval - (now - lastFired), repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.trailing = nil
-            self.lastFired = ProcessInfo.processInfo.systemUptime
-            self.onChange?(self.burstMoved)
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.trailing = nil
+                self.lastFired = ProcessInfo.processInfo.systemUptime
+                self.onChange?(self.burstMoved)
+            }
         }
         RunLoop.main.add(t, forMode: .common)
         trailing = t
