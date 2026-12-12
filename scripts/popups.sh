@@ -114,6 +114,16 @@ panel "Print sheet (⌘P)" 35 c esc
 panel "Open panel (⌘O)" 31 c esc
 panel "Font panel (⌘T)" 17 c key
 panel "Colors panel (⇧⌘C)" 8 cs colors
+# A background app's panel opened by a shortcut (a launcher, the emoji picker): no app switch or
+# window event to follow, so before the modifier keys started the fast rate it stayed black until
+# the next idle poll, up to 1.5 s. Measured after 9 s of nothing happening (the idle rate).
+rm -f "$TMP/go"; ("$H" quickpanel "$TMP/go" >/dev/null 2>&1 &); sleep 9
+touch "$TMP/go"
+read -r seen lit black < <("$P" 2.0 edge-helper)
+if (( seen < 0 )); then bad "a background app's panel from a shortcut: never appeared"
+elif (( lit >= 0 && lit <= 300 && black <= 60 )); then ok "a background app's panel from a shortcut: lit $lit ms after it appeared"
+else bad "a background app's panel from a shortcut: lit after $lit ms (limit 300)"; fi
+sleep 1
 # A banner arriving while a script dialog is up: both lit.
 (osascript -e 'display dialog "PixelFocus test dialog" giving up after 4' >/dev/null 2>&1 &); sleep 0.5
 read -r partly n < <("$TMP/banner-check" - 2>"$TMP/why")

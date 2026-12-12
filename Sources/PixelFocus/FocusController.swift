@@ -88,6 +88,7 @@ final class FocusController {
     private var needsApply = true
     private var timer: Timer?
     private var mouseMonitor: Any?
+    private var modifierMonitor: Any?
     private var lastInteraction: TimeInterval?
     private var lastChange: TimeInterval?
     private var displaysAsleep = false
@@ -452,11 +453,14 @@ final class FocusController {
             let extras = Array(result.holes.suffix(result.extraCount))
             // The mode's own areas changing in place (a sheet sliding out and growing) are followed
             // the same way: instantly, frame by frame, until they settle.
-            let reshaping = PopupMotion.isReshaping(Array(holes.dropLast(lastExtras.count)), Array(result.modeHoles))
+            let oldMode = Array(holes.dropLast(lastExtras.count)), newMode = Array(result.modeHoles)
+            let reshaping = PopupMotion.isReshaping(oldMode, newMode)
+            // Lit a step ahead too, like pop-ups: a sliding sheet's leading edge was black for a frame.
+            let modeLead = reshaping ? PopupMotion.leading(newMode, previous: oldMode) : newMode
             let popupMoving = extras != lastExtras && !extras.isEmpty
             // Lit with a margin of its last step, so the next frame's growth isn't black until seen.
             let lead = popupMoving ? PopupMotion.leading(extras, previous: lastExtras) : extras
-            popupLeading = lead != extras
+            popupLeading = lead != extras || modeLead != newMode
             lastExtras = extras
             if popupMoving || reshaping { schedulePopupFollow() }
             holes = result.holes
@@ -464,7 +468,7 @@ final class FocusController {
             lastChange = now
             let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly)
             let keepMenuBar = settings.keepMenuBar || forceMenuBar
-            let drawn = Array(holes.dropLast(result.extraCount)) + lead
+            let drawn = modeLead + lead
             let lit = drawn.map(\.rect) + (dockArea.map { [$0] } ?? [])
             let rects = MaskLayout.rects(screens: screens, holes: lit, keepMenuBar: keepMenuBar)
             // Round corners only for areas that are whole windows (not crops or video players).
@@ -477,8 +481,9 @@ final class FocusController {
             // Slide on window switches and scrolls; never while a window is being dragged or
             // resized (the hole must stick to it), nor while the Dock comes and goes.
             let dragging = lastDrag.map { now - $0 < policy.interactionWindow } ?? false
-            let transition: MaskController.Transition = animates && !dragging && !dockChanged && !returningFromOverview && !popupMoving && !reshaping ? .animated : .instant
+            let transition: MaskController.Transition = animates && !dragging && !dockChanged && !returningFromOverview && !popupMoving && !reshaping && !droppingMargin ? .animated : .instant
             dockChanged = false
+            droppingMargin = false
             returningFromOverview = false
             let underDock = dockArea.map { DockReveal.underDock(area: $0, holes: drawn.map(\.rect)) } ?? []
             mask.apply(rects: rects, corners: corners, underDock: underDock, opacity: CGFloat(opacity),
@@ -492,6 +497,9 @@ final class FocusController {
     private var lastExtras: [Hole] = []
     /// The pop-ups are drawn with a leading margin (see `PopupMotion.leading`).
     private var popupLeading = false
+    /// The next apply only takes the margin away: at once, not as a slide (a slide of the window's
+    /// own panes, overtaken by the next frame of a window moving, could finish on the old place).
+    private var droppingMargin = false
     private var popupFollow: DispatchWorkItem?
     /// About one display frame: a pop-up animating in is followed at this pace.
     static let popupFollowInterval: TimeInterval = 1.0 / 60
@@ -501,7 +509,7 @@ final class FocusController {
         let w = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.popupFollow = nil
-            if self.popupLeading { self.needsApply = true }   // settled: drop the margin
+            if self.popupLeading { self.needsApply = true; self.droppingMargin = true }   // settled: drop the margin
             SystemWindowSource.invalidateSnapshot()
             self.refresh()
         }
@@ -512,7 +520,7 @@ final class FocusController {
     /// Hot strips at the Dock's edge while the blackout is showing and the setting is on.
     private func syncDock() {
         let want = settings.revealDock && isActive && !blackoutPaused && !overviewHidden
-        if want && !dock.isInstalled {
+        if want && (!dock.isInstalled || dock.dockMoved) {
             let covered = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly).map(\.frame)
             dock.install(screens: NSScreen.screens.filter { covered.contains($0.frame) })
         } else if !want && dock.isInstalled {
@@ -561,6 +569,16 @@ final class FocusController {
             }
             self.pullNextTick()
         }
+        // Shortcuts that open another app's pop-up without switching apps (the emoji picker,
+        // a launcher, a password manager's panel) send no window event to follow: at the idle
+        // rate it stayed black for up to 1.5 s. A modifier key going down or up starts the fast
+        // rate too. `flagsChanged` carries only which modifiers are held, never typed text;
+        // without Accessibility permission macOS just doesn't deliver it.
+        modifierMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] _ in
+            guard let self, self.isActive else { return }
+            self.lastInteraction = self.now
+            self.pullNextTick()
+        }
     }
 
     /// After a change or interaction: reschedule so the faster rate starts now, not after a
@@ -580,6 +598,8 @@ final class FocusController {
     private func removeMouseMonitor() {
         if let m = mouseMonitor { NSEvent.removeMonitor(m) }
         mouseMonitor = nil
+        if let m = modifierMonitor { NSEvent.removeMonitor(m) }
+        modifierMonitor = nil
     }
 
     /// No polling while displays are off; panes are rebuilt on wake because the display

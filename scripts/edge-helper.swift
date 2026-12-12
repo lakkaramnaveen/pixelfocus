@@ -7,6 +7,9 @@
 //   key <code> [flags]      press a key; flags: any of c (⌘) t (⌃) o (⌥) s (⇧) a (arrow key: the
 //                           function and keypad flags, without which a shortcut like ⌃← is ignored)
 //   panes                   PixelFocus's visible black panes, one line (to spot any change)
+//   quickpanel <file>       a background app (never in front): once <file> exists, presses and
+//                           releases ⌘ and ~0.1 s later shows a non-activating floating panel for
+//                           2.5 s, like a launcher or emoji picker opened by a shortcut
 //   blackspot               "x y" of a point that's black: under PixelFocus's mask, and under no
 //                           floating window (a picture-in-picture video there is lit on purpose)
 // Coordinates are the window server's (top-left origin).
@@ -160,6 +163,32 @@ case "blackspot":
         }
     }
     print("none"); exit(1)
+
+case "quickpanel":
+    let trigger = args[1]
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    func flag(_ down: Bool) {
+        let e = CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: down)!
+        e.flags = down ? .maskCommand : []
+        e.type = .flagsChanged
+        e.post(tap: .cghidEventTap)
+    }
+    Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { t in
+        guard FileManager.default.fileExists(atPath: trigger) else { return }
+        t.invalidate()
+        flag(true); usleep(40_000); flag(false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            let screen = NSScreen.screens[0].frame
+            let panel = NSPanel(contentRect: NSRect(x: screen.maxX - 460, y: screen.maxY - 520, width: 360, height: 240),
+                                styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.level = .floating
+            panel.title = "PixelFocus quick panel"
+            panel.orderFrontRegardless()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { exit(0) }
+        }
+    }
+    app.run()
 
 default:
     print("unknown subcommand \(cmd)"); exit(2)

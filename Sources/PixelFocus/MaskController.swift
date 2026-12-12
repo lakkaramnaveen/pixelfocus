@@ -128,6 +128,9 @@ final class MaskController {
                                        screens: NSScreen.screens.map(\.frame))
         let fadeIn = transition == .animated && wasHidden && !rects.isEmpty
         if slide {
+            // A slide still running is replaced pane by pane: one already where the new slide
+            // wants it would otherwise be skipped and carried on to the old target.
+            let replacing = ProcessInfo.processInfo.systemUptime < slidingUntil
             slidingUntil = ProcessInfo.processInfo.systemUptime + Self.slideDuration
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = Self.slideDuration
@@ -135,12 +138,12 @@ final class MaskController {
                 for (p, r) in zip(pool, rects) {
                     p.ignoresMouseEvents = !blockClicks
                     p.alphaValue = opacity
-                    if p.frame != r { p.animator().setFrame(r, display: true) }
+                    if replacing || p.frame != r { p.animator().setFrame(r, display: true) }
                 }
                 for (p, c) in zip(cornerPool, corners) {
                     p.alphaValue = opacity
                     if p.corner != c.corner { p.corner = c.corner }
-                    if p.frame != c.rect { p.animator().setFrame(c.rect, display: true) }
+                    if replacing || p.frame != c.rect { p.animator().setFrame(c.rect, display: true) }
                 }
             }
             return

@@ -65,7 +65,15 @@ osascript -e 'tell application "System Events" to tell process "TextEdit"' \
 "$B" on >/dev/null; "$B" follow >/dev/null; sleep 1.5
 
 PASS=0; FAIL=0
-for m in "Mission Control:" "App Exposé:2" "Show Desktop:1"; do
+# The Dock restarted while PixelFocus runs (its settings changed, an update, a crash): Mission
+# Control is announced by the new Dock, which must be found and watched again: the Dock is
+# restarted after the three cases, and Mission Control checked once more (not with ONLY=).
+CASES=("Mission Control:" "App Exposé:2" "Show Desktop:1")
+[[ -z "${ONLY:-}" ]] && CASES+=("restart" "Mission Control:")
+for m in "${CASES[@]}"; do
+  if [[ "$m" == restart ]]; then
+    echo "  (restarting the Dock)"; killall Dock; sleep 3; continue
+  fi
   name=${m%%:*}; arg=${m#*:}
   [[ -n "${ONLY:-}" && "$name" != "$ONLY" ]] && continue
   osascript -e 'tell application "TextEdit" to activate' >/dev/null; sleep 1
