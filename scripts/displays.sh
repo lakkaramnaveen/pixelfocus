@@ -33,6 +33,7 @@ source scripts/tool.sh
 tool display-check "$P" || { echo "could not compile scripts/display-check.swift"; exit 1; }
 tool edge-helper "$H" || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
 tool arrange-displays "$TMP/arrange-displays" || { echo "could not compile scripts/arrange-displays.swift"; exit 1; }
+tool menubar-check "$TMP/menubar-check" || { echo "could not compile scripts/menubar-check.swift"; exit 1; }
 # The app in front now (usually your terminal): given back at the end, and used as "another app".
 TERMAPP=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null)
 case "$TERMAPP" in ""|TextEdit|PixelFocus) TERMAPP=Finder ;; esac
@@ -169,6 +170,24 @@ for i in 1 2 3 4; do
   judge "switching between windows on different displays ($i)"
 done
 
+# Pinned on one display, focus moved to the other: the pinned window stays lit, and the focused
+# one is black like the rest.
+frame_of() {
+  osascript -e "tell application \"System Events\" to tell process \"TextEdit\" to set w to first window whose name is \"$1\"" \
+    -e 'tell application "System Events" to tell process "TextEdit" to set {px, py} to position of w' \
+    -e 'tell application "System Events" to tell process "TextEdit" to set {sx, sy} to size of w' \
+    -e 'return (px as text) & " " & (py as text) & " " & (sx as text) & " " & (sy as text)'
+}
+raise "$DOC_B"; sleep 0.8
+"$B" pin >/dev/null; sleep 0.5
+raise "$DOC_A"; sleep 1.2
+PF=$(frame_of "$DOC_B")
+r=$("$P" $PF all) && ok "pinned on the monitor, focus on the built-in display: only the pinned window lit ($PF)" \
+  || bad "pinned across displays ($PF): $(echo "$r" | grep -v ': 0 wrong' | tr '\n' ' ')"
+[[ "$("$B" status)" == "on (pin)"* ]] && ok "still pinned after the focus moved" || bad "status after pin: $("$B" status)"
+"$B" follow >/dev/null; sleep 0.3
+judge "back to following: the focused window on the built-in display lit"
+
 # One display switched off (menu: Black Out Displays; here its command): left as is, the others
 # still blacked out. Then on again. Display 2 is the external one here.
 place $((X1 + 300)) $((Y1 + 200)) 600 400
@@ -217,6 +236,17 @@ read -r AX AY AW AH <<<"$(screens2)"
 [[ "${AW}×${AH}" == "${W2}×${H2}" ]] && ok "monitor back at ${AW}×${AH}" || bad "monitor not back: ${AW}×${AH} (was ${W2}×${H2})"
 [[ "$AX $AY" == "$X2 $Y2" ]] && ok "displays back where they were ($AX,$AY)" || bad "displays not back: monitor at $AX,$AY (was $X2,$Y2)"
 place $((X1 + 300)) $((Y1 + 200)) 600 400;                        judge "after the rearranging, on the built-in display"
+
+# Each display has its own menu bar (Displays have separate Spaces): black with the rest, or, with
+# Keep Menu Bar Visible, every one of them left as is and the black starting right under it
+# (33 pt on the notched built-in display, 30 on a plain one).
+textedit_front; place $((X1 + 300)) $((Y1 + 200)) 600 400; sleep 1
+mb=$("$TMP/menubar-check" covered) && ok "menu bars blacked out on every display" || bad "menu bars: $(echo "$mb" | tr '\n' ' ')"
+stop_copy; defaults write com.pixelfocus.app keepMenuBar -bool true; start_copy
+textedit_front; place $((X1 + 300)) $((Y1 + 200)) 600 400; sleep 1
+mb=$("$TMP/menubar-check" kept) && ok "Keep Menu Bar Visible: every display's menu bar, black right under each ($(echo "$mb" | sed -E 's/^menu bar ([0-9]+),.* ([0-9]+)x([0-9]+):.*/\2x\3/' | tr '\n' ' '))" || bad "Keep Menu Bar Visible: $(echo "$mb" | tr '\n' ' ')"
+judge "Keep Menu Bar Visible: the rest as usual"
+stop_copy; defaults write com.pixelfocus.app keepMenuBar -bool false; start_copy
 
 # Only the built-in display blacked out (the setting): the external one untouched.
 stop_copy; defaults write com.pixelfocus.app builtInOnly -bool true; start_copy

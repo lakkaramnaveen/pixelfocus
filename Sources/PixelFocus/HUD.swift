@@ -7,6 +7,11 @@ final class HUD {
     private var hideWork: DispatchWorkItem?
 
     func show(_ text: String, duration: TimeInterval = 2.2) {
+        // Spoken with VoiceOver: the panel itself is never focused, so it wouldn't be read.
+        if NSWorkspace.shared.isVoiceOverEnabled {
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                 userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
         guard let screen = NSScreen.main else { return }
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 15, weight: .medium)

@@ -69,6 +69,9 @@ wait_for() { for _ in $(seq 1 "${2:-40}"); do [[ "$("$BIN" status 2>/dev/null)" 
 "$BIN" on >/dev/null; wait_for "on (follow)" 100   # launches the app with the command
 check "launch + on"        "on (follow)"    "$("$BIN" status)"
 [[ "$(panes)" -ge 1 ]] && check "mask panes shown" ok ok || check "mask panes shown" ">=1" "$(panes)"
+# The panes are only pictures: assistive apps (VoiceOver) must not list them as windows.
+AXW=$(osascript -e "tell application \"System Events\" to count windows of (first process whose unix id is $(pgrep -x PixelFocus | head -1))" 2>/dev/null)
+check "panes hidden from Accessibility" "0" "${AXW:-?}"
 
 "$BIN" pin >/dev/null; wait_for "on (pin)" 10
 S=$("$BIN" status)

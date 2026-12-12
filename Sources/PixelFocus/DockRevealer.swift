@@ -123,6 +123,9 @@ private final class HotStripPane: NSPanel {
     }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    // Purely visual: hidden from VoiceOver and other assistive apps, which otherwise list every
+    // pane as an untitled dialog (measured: 19 of them with one window lit).
+    override func isAccessibilityElement() -> Bool { false }
 }
 
 private final class HotStripView: NSView {
