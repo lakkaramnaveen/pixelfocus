@@ -8,7 +8,11 @@ import PixelFocusCore
 let bundleID = "com.pixelfocus.app"
 
 func printHelp() {
-    print("""
+    print(helpText)
+}
+
+let helpText: String = {
+    """
     PixelFocus \(appVersion) — black out every pixel except what you're watching.
 
     Usage: pixelfocus <command>
@@ -45,8 +49,8 @@ func printHelp() {
 
     Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘V video · ⌃⌥⌘A add/remove window · ⌃⌥⌘D deep focus · ⌃⌥⌘Q quit
     Double-click any black area to turn focus mode off.
-    """)
-}
+    """
+}()
 
 /// Asks the running app for its state and waits briefly for the reply.
 /// Sends a query (`status`, `doctor`) to the running app and waits up to 2 s for its answer.
@@ -84,8 +88,13 @@ if let first = args.first {
     } else if !first.hasPrefix("-") {
         // CLI mode.
         guard let cmd = Command(arguments: args) else {
-            print("Unknown or invalid command: \(args.joined(separator: " "))\n")
-            printHelp(); exit(2)
+            if let word = args.first?.lowercased(), let lines = Command.usage(of: word, in: helpText) {
+                print("Not a valid use of \(word): \(args.joined(separator: " "))\n\nUsage: pixelfocus <command>\n\(lines)")
+            } else {
+                print("Unknown or invalid command: \(args.joined(separator: " "))\n")
+                printHelp()
+            }
+            exit(2)
         }
         let running = isAppRunning()
         switch cmd {

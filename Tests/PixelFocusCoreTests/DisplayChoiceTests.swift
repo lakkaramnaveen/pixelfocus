@@ -80,4 +80,26 @@ final class DisplayChoiceTests: XCTestCase {
             XCTAssertNil(Command(arguments: bad), "\(bad) must be rejected")
         }
     }
+
+    func testUsageOfOneCommand() {
+        let help = """
+        Usage: pixelfocus <command>
+          on | off | toggle   turn focus mode on / off
+          on <minutes>        turn on, and off again after that long
+          displays            list the displays
+          display <n> <on|off>
+                              black out display n, or leave it as is
+          darkness <50-100>   set blackout strength
+        The same commands work as links
+        """
+        XCTAssertEqual(Command.usage(of: "display", in: help),
+                       "  display <n> <on|off>\n                      black out display n, or leave it as is")
+        XCTAssertEqual(Command.usage(of: "on", in: help),
+                       "  on | off | toggle   turn focus mode on / off\n  on <minutes>        turn on, and off again after that long")
+        XCTAssertEqual(Command.usage(of: "toggle", in: help), "  on | off | toggle   turn focus mode on / off")
+        XCTAssertEqual(Command.usage(of: "darkness", in: help), "  darkness <50-100>   set blackout strength")
+        XCTAssertNil(Command.usage(of: "frobnicate", in: help))
+        XCTAssertNil(Command.usage(of: "turn", in: help))      // a word of a description
+        XCTAssertNil(Command.usage(of: "links", in: help))
+    }
 }

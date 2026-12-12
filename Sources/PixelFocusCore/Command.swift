@@ -197,3 +197,27 @@ public enum Command: Equatable {
         }
     }
 }
+
+
+extension Command {
+    /// The lines of `help` for one command, or nil if it isn't one: a usage line ("  display <n>
+    /// <on|off>", or "  on | off | toggle   turn …" for any of the three) and the deeper-indented
+    /// lines continuing it. For a known command given wrong arguments, shown instead of the
+    /// whole help.
+    public static func usage(of word: String, in help: String) -> String? {
+        var out: [String] = [], inside = false
+        for line in help.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("   ") {   // continues the line above
+                if inside { out.append(String(line)) }
+                continue
+            }
+            inside = false
+            guard line.hasPrefix("  ") else { continue }
+            let syntax = line.dropFirst(2).components(separatedBy: "   ")[0]
+            let names = syntax.split(separator: " ").filter { $0 != "|" && !$0.hasPrefix("<") && !$0.hasPrefix("[") }
+            inside = names.first == Substring(word) || (syntax.contains(" | ") && names.contains(Substring(word)))
+            if inside { out.append(String(line)) }
+        }
+        return out.isEmpty ? nil : out.joined(separator: "\n")
+    }
+}

@@ -32,6 +32,7 @@ P="$TMP/display-check"; H="$TMP/edge-helper"
 source scripts/tool.sh
 tool display-check "$P" || { echo "could not compile scripts/display-check.swift"; exit 1; }
 tool edge-helper "$H" || { echo "could not compile scripts/edge-helper.swift"; exit 1; }
+tool arrange-displays "$TMP/arrange-displays" || { echo "could not compile scripts/arrange-displays.swift"; exit 1; }
 # The app in front now (usually your terminal): given back at the end, and used as "another app".
 TERMAPP=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null)
 case "$TERMAPP" in ""|TextEdit|PixelFocus) TERMAPP=Finder ;; esac
@@ -52,6 +53,7 @@ stop_copy() {
   for _ in $(seq 1 30); do pgrep -f "$B" >/dev/null || break; sleep 0.1; done; pkill -9 -f "$B" 2>/dev/null
 }
 cleanup() {
+  pkill -f "$TMP/arrange-displays" 2>/dev/null   # puts the displays back
   stop_copy
   osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1
   for _ in $(seq 1 20); do pgrep -x TextEdit >/dev/null || break; sleep 0.1; done; pkill -x TextEdit 2>/dev/null
@@ -159,6 +161,39 @@ stop_copy; start_copy; textedit_front
 place $((X1 + 300)) $((Y1 + 200)) 600 400;                        judge "display 2 still off after a restart" except:2
 "$B" display 2 on >/dev/null;                                      judge "display 2 switched back on: black again"
 "$B" display 9 off >/dev/null 2>&1;                                judge "a display that doesn't exist: nothing changes"
+
+# Displays rearranged while it runs (the monitor moved to the left, above, lower): everything is
+# laid out again for the new arrangement. Undone by macOS when the helper exits.
+screens2() {
+  osascript -l JavaScript -e 'ObjC.import("AppKit"); var s=$.NSScreen.screens, H=s.objectAtIndex(0).frame.size.height;
+  var f=s.objectAtIndex(1).frame; [f.origin.x, H-f.origin.y-f.size.height, f.size.width, f.size.height].join(" ")'
+}
+for layout in left above right-low; do
+  "$TMP/arrange-displays" "$layout" 30 >/dev/null & ARR=$!
+  sleep 3.5   # windows are moved for the new arrangement, and the front app can change meanwhile
+  read -r AX AY AW AH <<<"$(screens2)"
+  textedit_front; place $((X1 + 300)) $((Y1 + 200)) 600 400;                    judge "monitor moved $layout: window on the built-in display"
+  textedit_front; place $((AX + AW / 2 - 300)) $((AY + AH / 2 - 200)) 600 400;  judge "monitor moved $layout: window on the monitor"
+  kill $ARR 2>/dev/null; wait $ARR 2>/dev/null
+  sleep 2.5
+done
+# The monitor switched to other shapes and densities while it runs: 5:4, 4:3, 16:10, and 2x.
+for mode in "1280 1024 1" "1024 768 1" "1440 900 1" "1024 576 2"; do
+  "$TMP/arrange-displays" mode $mode 40 >"$TMP/mode" & ARR=$!
+  sleep 4   # the monitor takes a moment to switch
+  if ! kill -0 $ARR 2>/dev/null; then echo "  -  monitor at ${mode// /×}: $(cat "$TMP/mode") (skipped)"; continue; fi
+  read -r AX AY AW AH <<<"$(screens2)"
+  label="monitor at ${AW}×${AH}@${mode##* }x"
+  textedit_front; place $((X1 + 300)) $((Y1 + 200)) 600 400;           judge "$label: window on the built-in display"
+  textedit_front; place $((AX + 40)) $((AY + 60)) 560 380;             judge "$label: window in the monitor's top-left"
+  textedit_front; place $((AX + AW - 600)) $((AY + AH - 420)) 560 380; judge "$label: window in the monitor's bottom-right"
+  kill $ARR 2>/dev/null; wait $ARR 2>/dev/null
+  sleep 4
+done
+read -r AX AY AW AH <<<"$(screens2)"
+[[ "${AW}×${AH}" == "${W2}×${H2}" ]] && ok "monitor back at ${AW}×${AH}" || bad "monitor not back: ${AW}×${AH} (was ${W2}×${H2})"
+[[ "$AX $AY" == "$X2 $Y2" ]] && ok "displays back where they were ($AX,$AY)" || bad "displays not back: monitor at $AX,$AY (was $X2,$Y2)"
+place $((X1 + 300)) $((Y1 + 200)) 600 400;                        judge "after the rearranging, on the built-in display"
 
 # Only the built-in display blacked out (the setting): the external one untouched.
 stop_copy; defaults write com.pixelfocus.app builtInOnly -bool true; start_copy
