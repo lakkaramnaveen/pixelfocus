@@ -24,6 +24,14 @@ st() { "$BIN" status 2>/dev/null; }
 # The app in front when the test started (usually your terminal), not guessed from TERM_PROGRAM
 # (unset when run from an editor or an agent: nothing was brought forward, and pinning found no window).
 FRONT_APP=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier)' 2>/dev/null)
+# Pinning needs a window: with an app in front that has none (Finder showing only the desktop),
+# the pin checks fail for the test's sake. Use the frontmost app that has a window instead.
+wins() { osascript -e "tell application \"System Events\" to count windows of (first process whose bundle identifier is \"$1\")" 2>/dev/null || echo 0; }
+if [[ -z "$FRONT_APP" || "$(wins "$FRONT_APP")" == 0 ]]; then
+  FRONT_APP=$(osascript -l JavaScript -e 'const ps = Application("System Events").processes.whose({backgroundOnly: false})();
+    let id = ""; for (const p of ps) { try { const b = p.bundleIdentifier(); if (b && b !== "com.apple.finder" && b !== "com.pixelfocus.app" && p.windows.length > 0) { id = b; break } } catch (e) {} } id' 2>/dev/null)
+  echo "  (the app in front had no window: using ${FRONT_APP:-none})"
+fi
 front_terminal() {
   [[ -n "$FRONT_APP" && "$FRONT_APP" != com.pixelfocus.app ]] || return 0
   osascript -e "tell application id \"$FRONT_APP\" to activate" >/dev/null 2>&1 || true

@@ -247,4 +247,21 @@ final class LayoutAndPollingTests: XCTestCase {
         XCTAssertEqual(p.interval(now: 100, lastInteraction: nil, lastChange: nil, mode: .pin(1), windowEvents: true), p.idle)
         XCTAssertEqual(p.interval(now: 100, lastInteraction: 50, lastChange: 50, mode: .follow, windowEvents: false), p.idle)
     }
+
+    /// The margin stays on the displays a window is on (a 1728-wide built-in display with a
+    /// monitor to its right).
+    func testMarginKeptToTheWindowsDisplays() {
+        var r = HoleResolver(selfPID: 1, padding: 30)
+        r.displays = [CGRect(x: 0, y: 0, width: 1728, height: 1117), CGRect(x: 1728, y: 37, width: 1920, height: 1080)]
+        // Against the edge, on the monitor: nothing of the built-in display.
+        XCTAssertEqual(r.pad(CGRect(x: 1728, y: 300, width: 586, height: 488)), CGRect(x: 1728, y: 270, width: 616, height: 548))
+        // Away from edges: all around, as before.
+        XCTAssertEqual(r.pad(CGRect(x: 300, y: 300, width: 600, height: 400)), CGRect(x: 270, y: 270, width: 660, height: 460))
+        // Across both displays: the margin of each part stays on.
+        XCTAssertEqual(r.pad(CGRect(x: 1500, y: 300, width: 600, height: 400)), CGRect(x: 1470, y: 270, width: 660, height: 460))
+        // Against the top of the built-in display: not above it.
+        XCTAssertEqual(r.pad(CGRect(x: 300, y: 900, width: 600, height: 217)).maxY, 1117)
+        // No displays known, or no margin: unchanged behaviour.
+        XCTAssertEqual(HoleResolver(selfPID: 1, padding: 30).pad(CGRect(x: 1728, y: 300, width: 10, height: 10)), CGRect(x: 1698, y: 270, width: 70, height: 70))
+    }
 }

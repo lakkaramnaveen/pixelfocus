@@ -400,9 +400,10 @@ final class FocusController {
                 }
             }
         }
-        let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding),
+        var resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding),
                                     systemPiPPIDs: isVideoMode ? Self.systemPiPPIDs() : [],   // only video mode asks
                                     allowsPictureInPicture: allowsPictureInPicture)
+        if settings.padding > 0 { resolver.displays = NSScreen.screens.map(\.frame) }
         // `previous` is the mode's own area: a picture-in-picture window must never become it.
         let result = resolver.resolve(mode: mode, source: source, previous: modeHole)
         modeHole = result.hole
