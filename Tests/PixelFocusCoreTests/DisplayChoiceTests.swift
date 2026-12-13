@@ -102,4 +102,17 @@ final class DisplayChoiceTests: XCTestCase {
         XCTAssertNil(Command.usage(of: "turn", in: help))      // a word of a description
         XCTAssertNil(Command.usage(of: "links", in: help))
     }
+
+    /// Darkness takes plain decimals only: not hexadecimal, exponents, signs or "nan".
+    func testDarknessOnlyPlainDecimals() {
+        XCTAssertEqual(Command(arguments: ["darkness", "80"]), .darkness(0.8))
+        XCTAssertEqual(Command(arguments: ["darkness", "0.8"]), .darkness(0.8))
+        XCTAssertEqual(Command(arguments: ["darkness:0.8"]), .darkness(0.8))
+        XCTAssertEqual(Command(arguments: ["darkness", "80.5"]), .darkness(0.805))
+        for bad in ["0x50", "8e1", "nan", "inf", "+80", "-0", "80.", ".8", "８０", "80 ", "1e309"] {
+            XCTAssertNil(Command(arguments: ["darkness", bad]), bad)
+        }
+        XCTAssertNil(Command(arguments: ["app", "com.x", "window", "0x50"]))
+        XCTAssertNotNil(Command(arguments: ["app", "com.x", "window", "80"]))
+    }
 }

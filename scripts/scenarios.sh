@@ -162,6 +162,7 @@ open -g -a "$APP" "pixelfocus://off"; sleep 1;                    check "pixelfo
 open -g -a "$APP" "pixelfocus:on"; sleep 1;                       check "pixelfocus:on (opaque form)" "on (follow)" "$(st)"
 open -g -a "$APP" "pixelfocus://darkness?value=80"; sleep 1;      check "darkness link → alpha 0.8" "0.8" "$(pane_alpha)"
 open -g -a "$APP" "pixelfocus://darkness?value=5"; sleep 1;       check "out-of-range link ignored" "0.8" "$(pane_alpha)"
+open -g -a "$APP" "pixelfocus://darkness?value=0x5A"; sleep 1;    check "hexadecimal link ignored (not 90 %)" "0.8" "$(pane_alpha)"
 open -g -a "$APP" "pixelfocus://nonsense"; sleep 1;               check "unknown link: still running" "yes" "$(alive)"
 "$BIN" darkness 100 >/dev/null
 

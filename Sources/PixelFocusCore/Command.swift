@@ -111,7 +111,7 @@ public enum Command: Equatable {
         case "quit": self = .quit
         case "uninstall": self = .uninstall
         case "darkness":
-            guard let v = value.flatMap(Double.init), let d = Command.normalizeDarkness(v) else { return nil }
+            guard let v = value.flatMap(Command.decimal), let d = Command.normalizeDarkness(v) else { return nil }
             self = .darkness(d)
         case "deep-focus", "deepfocus", "restrict":
             switch value?.lowercased() {
@@ -164,7 +164,7 @@ public enum Command: Equatable {
         }
         var darkness: Double?
         if f.count >= 3, !f[2].isEmpty {
-            guard let v = Double(f[2]), let d = normalizeDarkness(v) else { return nil }
+            guard let v = Command.decimal(f[2]), let d = normalizeDarkness(v) else { return nil }
             darkness = d
         }
         if behavior == nil && darkness != nil { return nil }
@@ -173,6 +173,15 @@ public enum Command: Equatable {
 
     /// Accepts 50–100 (percent) or 0.5–1.0; anything else is rejected rather than clamped,
     /// so a typo can't silently produce a surprising result.
+    /// A plain decimal number ("80", "0.8", "80.5"), or nil. `Double("…")` also reads hexadecimal
+    /// ("0x50" is 80), exponents and "nan"/"inf": a typo shouldn't quietly become a setting.
+    static func decimal<S: StringProtocol>(_ s: S) -> Double? {
+        let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count), !parts[0].isEmpty, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) })
+        else { return nil }
+        return Double(s)
+    }
+
     static func normalizeDarkness(_ v: Double) -> Double? {
         let f = v > 1 ? v / 100 : v
         return (0.5...1.0).contains(f) ? f : nil
