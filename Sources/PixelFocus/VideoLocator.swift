@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+@preconcurrency import ApplicationServices
 import PixelFocusCore
 
 /// Finds the on-screen video player inside an app's windows via the Accessibility API.
@@ -21,9 +21,11 @@ import PixelFocusCore
 /// AltTab…); the only exact way to pair AX windows with CGWindowList windows, since frames
 /// alone are ambiguous (two maximized windows share one frame). We fall back to frames if it fails.
 @_silgen_name("_AXUIElementGetWindow")
-private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+nonisolated private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
 
-final class VideoLocator {
+// Not on the main actor: the scanning runs on `queue`, and the mutable state is confined to it.
+// Only `locate`, which reads the screens, is called from (and runs on) the main thread.
+nonisolated final class VideoLocator: @unchecked Sendable {
     struct Hit: Equatable {
         var windowID: UInt32
         /// Player rect in AppKit global coordinates.
@@ -84,7 +86,8 @@ final class VideoLocator {
     /// Looks for a player in `windows` (front-to-back, AppKit coordinates, all owned by `pid`).
     /// Delivers the first window's best player, or nil.
     /// `fullScan` skips the cached-element shortcut (e.g. after a click, which may switch tabs).
-    func locate(pid: pid_t, windows: [WindowInfo], fullScan: Bool = false, completion: @escaping (Hit?) -> Void) {
+    @MainActor
+    func locate(pid: pid_t, windows: [WindowInfo], fullScan: Bool = false, completion: @escaping @MainActor @Sendable (Hit?) -> Void) {
         guard Self.isTrusted, !windows.isEmpty else { completion(nil); return }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         queue.async { [self] in
@@ -155,7 +158,8 @@ final class VideoLocator {
         return Hit(windowID: win.id, rect: rect)
     }
 
-    private static let attrs = [kAXRoleAttribute, kAXRoleDescriptionAttribute, kAXPositionAttribute,
+    // Immutable, so safe to share (CFArray just isn't marked Sendable).
+    nonisolated(unsafe) private static let attrs = [kAXRoleAttribute, kAXRoleDescriptionAttribute, kAXPositionAttribute,
                                 kAXSizeAttribute, kAXChildrenAttribute, "AXDOMClassList", "AXDOMIdentifier",
                                 kAXDescriptionAttribute, kAXTitleAttribute] as CFArray
 

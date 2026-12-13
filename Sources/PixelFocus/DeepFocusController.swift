@@ -104,17 +104,19 @@ final class DeepFocusController {
                      NSWorkspace.didUnhideApplicationNotification] {
             tokens.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
                 let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                self?.check(app, activated: name == NSWorkspace.didActivateApplicationNotification)
+                MainActor.assumeIsolated {
+                    self?.check(app, activated: name == NSWorkspace.didActivateApplicationNotification)
+                }
             })
         }
         tokens.append(nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.tick()
+            MainActor.assumeIsolated { self?.tick() }
         })
         hideDisallowedApps()
         returnToAllowedApp()
 
         // Coarse timer: expiry, the menu's minutes, and keeping Wi-Fi off if it was switched back on.
-        let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.tick() }
+        let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         t.tolerance = 1
         RunLoop.main.add(t, forMode: .common)
         timer = t

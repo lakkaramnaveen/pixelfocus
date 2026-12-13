@@ -8,7 +8,11 @@ import PixelFocusCore
 let bundleID = "com.pixelfocus.app"
 
 func printHelp() {
-    print("""
+    print(helpText)
+}
+
+let helpText: String = {
+    """
     PixelFocus \(appVersion) — black out every pixel except what you're watching.
 
     Usage: pixelfocus <command>
@@ -26,6 +30,9 @@ func printHelp() {
       deep-focus [minutes|end]
                           restricted session: only the front app works, Wi-Fi off
                           (no minutes = open the Deep Focus window; end asks to confirm)
+      displays            list the displays, numbered, and whether each is blacked out
+      display <n> <on|off>
+                          black out display n, or leave it as is (e.g. display 2 off)
       darkness <50-100>   set blackout strength in percent
       auto-video <off|battery|always>
                           black out automatically while a video plays
@@ -42,17 +49,20 @@ func printHelp() {
 
     Default shortcuts: ⌃⌥⌘B toggle · ⌃⌥⌘P pin · ⌃⌥⌘C crop · ⌃⌥⌘V video · ⌃⌥⌘A add/remove window · ⌃⌥⌘D deep focus · ⌃⌥⌘Q quit
     Double-click any black area to turn focus mode off.
-    """)
-}
+    """
+}()
 
 /// Asks the running app for its state and waits briefly for the reply.
 /// Sends a query (`status`, `doctor`) to the running app and waits up to 2 s for its answer.
 func request(_ command: Command = .status) -> String? {
     let center = DistributedNotificationCenter.default()
-    var reply: String?
-    let token = center.addObserver(forName: Notify.reply, object: nil, queue: nil) { reply = $0.object as? String }
-    defer { center.removeObserver(token) }
-    center.postNotificationName(Notify.name, object: command.wireValue, userInfo: nil, deliverImmediately: true)
+    // Set by the observer, which runs on this (the main) thread while the run loop below spins.
+    nonisolated(unsafe) var reply: String?
+    // A name of its own, so no other app can listen in on the answer (see CommandChannel).
+    let name = CommandChannel.newReplyName()
+    let observer = center.addObserver(forName: name, object: nil, queue: nil) { reply = $0.object as? String }
+    defer { center.removeObserver(observer) }
+    CommandChannel.send(command, reply: name)
     let deadline = Date().addingTimeInterval(2)
     while reply == nil && Date() < deadline {
         RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
@@ -63,6 +73,16 @@ func request(_ command: Command = .status) -> String? {
 func isAppRunning() -> Bool {
     NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
         .contains { $0.processIdentifier != getpid() }
+}
+
+/// Launches *this* bundle (not whichever copy Launch Services prefers) with the command.
+func launch(_ cmd: Command) {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    let target = enclosingAppURL.map { ["-n", $0.path] } ?? ["-b", bundleID]
+    p.arguments = target + ["--args", "--launch-cmd", cmd.wireValue]
+    try? p.run(); p.waitUntilExit()
+    guard p.terminationStatus == 0 else { print("Could not launch PixelFocus.app — is it installed?"); exit(1) }
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -78,8 +98,13 @@ if let first = args.first {
     } else if !first.hasPrefix("-") {
         // CLI mode.
         guard let cmd = Command(arguments: args) else {
-            print("Unknown or invalid command: \(args.joined(separator: " "))\n")
-            printHelp(); exit(2)
+            if let word = args.first?.lowercased(), let lines = Command.usage(of: word, in: helpText) {
+                print("Not a valid use of \(word): \(args.joined(separator: " "))\n\nUsage: pixelfocus <command>\n\(lines)")
+            } else {
+                print("Unknown or invalid command: \(args.joined(separator: " "))\n")
+                printHelp()
+            }
+            exit(2)
         }
         let running = isAppRunning()
         switch cmd {
@@ -89,8 +114,9 @@ if let first = args.first {
             if running, let report = request(.savings) { print(report) }
             else {
                 // Not running: the saved totals are still in the preferences.
-                let model = UserDefaults.standard.data(forKey: "savingsModel")
+                var model = UserDefaults.standard.data(forKey: "savingsModel")
                     .flatMap { try? JSONDecoder().decode(SavingsModel.self, from: $0) } ?? SavingsModel()
+                model.convertLegacyKeys()
                 print(model.reportLines(now: Date(), currentWatts: nil, fullChargeWh: PowerMeter.read()?.fullChargeWh)
                     .joined(separator: "\n"))
             }
@@ -98,10 +124,31 @@ if let first = args.first {
             if running, let report = request(.stats) { print(report) }
             else {
                 // Not running: the stats are in the preferences.
-                let stats = UserDefaults.standard.data(forKey: "focusStats")
+                var stats = UserDefaults.standard.data(forKey: "focusStats")
                     .flatMap { try? JSONDecoder().decode(FocusStats.self, from: $0) } ?? FocusStats()
+                stats.convertLegacyKeys()
                 print(stats.reportLines(now: Date()).joined(separator: "\n"))
             }
+        case .displays:
+            if running, let list = request(.displays) { print(list) }
+            else {
+                // Not running: what it would do, from the preferences.
+                let d = UserDefaults.standard
+                print(ScreenInfo.listing(MainActor.assumeIsolated { ScreenInfo.current }, builtInOnly: d.bool(forKey: "builtInOnly"),
+                                         uncovered: Set(d.array(forKey: "uncoveredDisplays") as? [String] ?? []))
+                    .joined(separator: "\n"))
+            }
+        case .display(let index, let on):
+            // Checked here, so a wrong number is said where it was typed (the app would only
+            // show it on screen), and the display is named.
+            let screens = MainActor.assumeIsolated { ScreenInfo.current }
+            guard screens.indices.contains(index - 1) else {
+                print("No display \(index): there \(screens.count == 1 ? "is 1" : "are \(screens.count)"). Their numbers: pixelfocus displays")
+                exit(1)
+            }
+            let name = screens[index - 1].name.isEmpty ? "display \(index)" : screens[index - 1].name
+            if running { CommandChannel.send(cmd) } else { launch(cmd) }
+            print("PixelFocus: \(name) \(on ? "blacked out" : "left as is")\(running ? "" : " (launched)")")
         case .doctor:
             if running, let report = request(.doctor) { print(report) }
             else { print(DoctorReport.basic(running: false).lines().joined(separator: "\n")) }
@@ -115,17 +162,12 @@ if let first = args.first {
             print("PixelFocus is not running.")   // nothing to stop; don't launch just to quit
         default:
             if running {
-                DistributedNotificationCenter.default().postNotificationName(
-                    Notify.name, object: cmd.wireValue, userInfo: nil, deliverImmediately: true)
+                // Without a token (a copy from before tokens, still running mid-update) it's sent
+                // as is: such a copy accepts it, a current one ignores it.
+                CommandChannel.send(cmd)
                 print("PixelFocus: \(cmd.wireValue)")
             } else {
-                // Launch *this* bundle (not whichever copy Launch Services prefers) with the command.
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                let target = enclosingAppURL.map { ["-n", $0.path] } ?? ["-b", bundleID]
-                p.arguments = target + ["--args", "--launch-cmd", cmd.wireValue]
-                try? p.run(); p.waitUntilExit()
-                guard p.terminationStatus == 0 else { print("Could not launch PixelFocus.app — is it installed?"); exit(1) }
+                launch(cmd)
                 print("PixelFocus: launched, \(cmd.wireValue)")
             }
         }
@@ -146,8 +188,7 @@ if LoginItem.isRunningUnderAgent {
 
 // Single instance: if already running (e.g. started at login), forward and exit.
 if Bundle.main.bundleIdentifier == bundleID, isAppRunning() {
-    DistributedNotificationCenter.default().postNotificationName(
-        Notify.name, object: (launchCommand ?? .settings).wireValue, userInfo: nil, deliverImmediately: true)
+    CommandChannel.send(launchCommand ?? .settings)
     exit(0)
 }
 
@@ -158,9 +199,12 @@ if Bundle.main.bundleIdentifier == bundleID, launchCommand == nil,
     exit(0)
 }
 
-let app = NSApplication.shared
-FrontApp.start()   // before any other observer of app activations
-let delegate = AppDelegate(launchCommand: launchCommand)
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()
+// Top-level code runs on the main thread.
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    FrontApp.start()   // before any other observer of app activations
+    let delegate = AppDelegate(launchCommand: launchCommand)
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+}

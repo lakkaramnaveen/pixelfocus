@@ -32,6 +32,18 @@ say "Building…"
 DEST="/Applications"
 [[ -w "$DEST" ]] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
 
+# A clean quit clears the saved focus session (it means "turned off"); keep it so an update leaves
+# focus as it was, like the in-app updater does. Without its "restored at" stamp: this restart is
+# deliberate, and a restore less than a minute old would otherwise read as a crash loop.
+SESSION_JSON=$(mktemp)
+SESSION_HEX=""
+if defaults export com.pixelfocus.app - 2>/dev/null | plutil -extract focusSession raw -o - - 2>/dev/null | base64 -d > "$SESSION_JSON" 2>/dev/null \
+   && [[ -s "$SESSION_JSON" ]]; then
+  plutil -remove restoredAt "$SESSION_JSON" >/dev/null 2>&1 || true
+  SESSION_HEX=$(xxd -p "$SESSION_JSON" | tr -d '\n')
+fi
+rm -f "$SESSION_JSON"
+
 if pgrep -x PixelFocus >/dev/null; then
   say "Stopping running PixelFocus…"
   # Graceful quit first (exit 0, so the crash-restart agent leaves it alone), then force.
@@ -54,6 +66,8 @@ for BIN in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
     break
   fi
 done
+
+[[ -n "$SESSION_HEX" ]] && defaults write com.pixelfocus.app focusSession -data "$SESSION_HEX"
 
 say "Launching…"
 open "$DEST/PixelFocus.app"

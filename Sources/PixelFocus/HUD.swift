@@ -7,6 +7,11 @@ final class HUD {
     private var hideWork: DispatchWorkItem?
 
     func show(_ text: String, duration: TimeInterval = 2.2) {
+        // Spoken with VoiceOver: the panel itself is never focused, so it wouldn't be read.
+        if NSWorkspace.shared.isVoiceOverEnabled {
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                 userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
         guard let screen = NSScreen.main else { return }
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 15, weight: .medium)
@@ -43,8 +48,11 @@ final class HUD {
 
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak p] in
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.35; p?.animator().alphaValue = 0 },
-                                                 completionHandler: { p?.orderOut(nil) })
+            MainActor.assumeIsolated {
+                guard let p else { return }
+                NSAnimationContext.runAnimationGroup({ $0.duration = 0.35; p.animator().alphaValue = 0 },
+                                                     completionHandler: { [weak p] in MainActor.assumeIsolated { p?.orderOut(nil) } })
+            }
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)

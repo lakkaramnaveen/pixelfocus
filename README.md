@@ -82,6 +82,7 @@ Unplug, play a video, and choose **Measure Power Savings…** once. It switches 
 - Clicks on the black area: blocked (default) or passed through
 - Double-click black to exit
 - On-screen hints
+- More than one display: choose which are blacked out (menu → Black Out Displays)
 - Custom shortcuts (any key plus ⌘, ⌃ or ⌥)
 
 ### Terminal
@@ -93,6 +94,8 @@ pixelfocus pin | follow | crop | video | add
 pixelfocus app <bundle-id> <window|video|off|remove> [darkness]
 pixelfocus deep-focus [minutes|end]
 pixelfocus darkness 80
+pixelfocus displays             # list displays (numbered) and which are blacked out
+pixelfocus display 2 off        # leave display 2 as it is (on: black it out again)
 pixelfocus auto-video off | battery | always
 pixelfocus measure
 pixelfocus settings | status | quit | --version
@@ -130,7 +133,7 @@ Everything runs in user space. It never touches firmware, and quitting puts ever
 
 **How much did it save?** `pixelfocus savings` shows today, the last 7 days, this year and all time.
 
-**Something off?** `pixelfocus doctor` checks signing, Accessibility, the login agent, shortcuts and updates, and says how to fix what it finds.
+**Something off?** `pixelfocus doctor` checks signing, Accessibility, the login agent, shortcuts and updates, and says how to fix what it finds. To see what happened, PixelFocus logs launches, commands, display changes, updates and anything not answering to the system log, never what's on screen: `log show --last 1h --predicate 'subsystem == "com.pixelfocus.app"'` (or Console.app, filtered on `com.pixelfocus.app`).
 
 **Updates itself.** *Check for Updates…* in the menu (or `pixelfocus update`) installs the latest release in place and restarts; it also checks about once a day (Settings → General).
 

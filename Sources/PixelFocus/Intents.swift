@@ -16,9 +16,9 @@ private func run(_ command: Command) -> String? {
 
 /// Settings → Focus → (a Focus) → Focus Filters → PixelFocus.
 struct PixelFocusFocusFilter: SetFocusFilterIntent {
-    static var title: LocalizedStringResource = "Black out the screen"
-    static var description: IntentDescription? = IntentDescription(
-        "Turns PixelFocus on while this Focus is on, and off again when it ends (unless you had it on already).")
+    static let title: LocalizedStringResource = "Black out the screen"
+    static var description: IntentDescription? { IntentDescription(
+        "Turns PixelFocus on while this Focus is on, and off again when it ends (unless you had it on already).") }
 
     /// Defaults are what macOS sends when the Focus ends, so "off" must be the default.
     @Parameter(title: "Black out everything except what you're using", default: false)
@@ -41,14 +41,14 @@ struct PixelFocusFocusFilter: SetFocusFilterIntent {
 // MARK: - Shortcuts actions
 
 struct TurnOnIntent: AppIntent {
-    static var title: LocalizedStringResource = "Turn On PixelFocus"
-    static var description = IntentDescription("Blacks out everything except the window you're using.")
+    static let title: LocalizedStringResource = "Turn On PixelFocus"
+    static var description: IntentDescription? { IntentDescription("Blacks out everything except the window you're using.") }
     @MainActor func perform() async throws -> some IntentResult { _ = run(.on); return .result() }
 }
 
 struct TurnOnForIntent: AppIntent {
-    static var title: LocalizedStringResource = "Turn On PixelFocus for a While"
-    static var description = IntentDescription("Blacks out everything except the window you're using, then turns off when the time is up.")
+    static let title: LocalizedStringResource = "Turn On PixelFocus for a While"
+    static var description: IntentDescription? { IntentDescription("Blacks out everything except the window you're using, then turns off when the time is up.") }
 
     @Parameter(title: "Minutes", default: 25, inclusiveRange: (1, 720))
     var minutes: Int
@@ -61,24 +61,24 @@ struct TurnOnForIntent: AppIntent {
 }
 
 struct TurnOffIntent: AppIntent {
-    static var title: LocalizedStringResource = "Turn Off PixelFocus"
+    static let title: LocalizedStringResource = "Turn Off PixelFocus"
     @MainActor func perform() async throws -> some IntentResult { _ = run(.off); return .result() }
 }
 
 struct ToggleIntent: AppIntent {
-    static var title: LocalizedStringResource = "Toggle PixelFocus"
+    static let title: LocalizedStringResource = "Toggle PixelFocus"
     @MainActor func perform() async throws -> some IntentResult { _ = run(.toggle); return .result() }
 }
 
 struct FocusOnVideoIntent: AppIntent {
-    static var title: LocalizedStringResource = "Focus on Video"
-    static var description = IntentDescription("Lights only the playing video player; everything else goes black.")
+    static let title: LocalizedStringResource = "Focus on Video"
+    static var description: IntentDescription? { IntentDescription("Lights only the playing video player; everything else goes black.") }
     @MainActor func perform() async throws -> some IntentResult { _ = run(.video); return .result() }
 }
 
 struct StartDeepFocusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Start Deep Focus"
-    static var description = IntentDescription("Only the app in front stays usable for the chosen time.")
+    static let title: LocalizedStringResource = "Start Deep Focus"
+    static var description: IntentDescription? { IntentDescription("Only the app in front stays usable for the chosen time.") }
 
     @Parameter(title: "Minutes", default: 50, inclusiveRange: (1, 720))
     var minutes: Int
@@ -89,28 +89,28 @@ struct StartDeepFocusIntent: AppIntent {
 }
 
 struct EndDeepFocusIntent: AppIntent {
-    static var title: LocalizedStringResource = "End Deep Focus"
-    static var description = IntentDescription("Asks for confirmation, like the menu.")
+    static let title: LocalizedStringResource = "End Deep Focus"
+    static var description: IntentDescription? { IntentDescription("Asks for confirmation, like the menu.") }
     @MainActor func perform() async throws -> some IntentResult { _ = run(.deepFocusEnd); return .result() }
 }
 
 struct StatusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Get PixelFocus Status"
+    static let title: LocalizedStringResource = "Get PixelFocus Status"
     @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
         .result(value: run(.status) ?? "unknown")
     }
 }
 
 struct SavingsIntent: AppIntent {
-    static var title: LocalizedStringResource = "Get Energy Saved"
+    static let title: LocalizedStringResource = "Get Energy Saved"
     @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
         .result(value: run(.savings) ?? "unknown")
     }
 }
 
 struct FocusStatsIntent: AppIntent {
-    static var title: LocalizedStringResource = "Get Focus Stats"
-    static var description = IntentDescription("Focus time today, your streak, and the last 7 and 30 days.")
+    static let title: LocalizedStringResource = "Get Focus Stats"
+    static var description: IntentDescription? { IntentDescription("Focus time today, your streak, and the last 7 and 30 days.") }
     @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
         .result(value: run(.stats) ?? "unknown")
     }

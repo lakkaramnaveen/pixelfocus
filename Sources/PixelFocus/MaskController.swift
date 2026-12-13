@@ -29,6 +29,9 @@ final class MaskPane: NSPanel {
     // Never steal focus from the window the user is watching.
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    // Purely visual: hidden from VoiceOver and other assistive apps, which otherwise list every
+    // pane as an untitled dialog (measured: 19 of them with one window lit).
+    override func isAccessibilityElement() -> Bool { false }
 }
 
 private final class MaskView: NSView {
@@ -60,6 +63,9 @@ final class CornerPane: NSPanel {
     }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    // Purely visual: hidden from VoiceOver and other assistive apps, which otherwise list every
+    // pane as an untitled dialog (measured: 19 of them with one window lit).
+    override func isAccessibilityElement() -> Bool { false }
 
     var corner: Corner = .topLeft {
         didSet { (contentView as? CornerView)?.corner = corner }
@@ -103,8 +109,11 @@ final class MaskController {
     enum Transition { case instant, animated }
     /// Short, and eased out: the lit area moves most in the first frames, so the window you
     /// switched to is (nearly) uncovered at once and only the last few points glide.
-    static let slideDuration: TimeInterval = 0.12
-    static let fadeDuration: TimeInterval = 0.22
+    /// (Measured with scripts/latency.sh: the black starts moving ~10 ms after an app switch and
+    /// ~30–40 ms after ⌘`, so the animation was most of what you waited for; shortened from
+    /// 0.12 / 0.22 s.)
+    static let slideDuration: TimeInterval = 0.08
+    static let fadeDuration: TimeInterval = 0.15
 
     private var visibleCount: Int { pool.filter(\.isVisible).count }
     private var visibleCornerCount: Int { cornerPool.filter(\.isVisible).count }
@@ -125,6 +134,9 @@ final class MaskController {
                                        screens: NSScreen.screens.map(\.frame))
         let fadeIn = transition == .animated && wasHidden && !rects.isEmpty
         if slide {
+            // A slide still running is replaced pane by pane: one already where the new slide
+            // wants it would otherwise be skipped and carried on to the old target.
+            let replacing = ProcessInfo.processInfo.systemUptime < slidingUntil
             slidingUntil = ProcessInfo.processInfo.systemUptime + Self.slideDuration
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = Self.slideDuration
@@ -132,12 +144,12 @@ final class MaskController {
                 for (p, r) in zip(pool, rects) {
                     p.ignoresMouseEvents = !blockClicks
                     p.alphaValue = opacity
-                    if p.frame != r { p.animator().setFrame(r, display: true) }
+                    if replacing || p.frame != r { p.animator().setFrame(r, display: true) }
                 }
                 for (p, c) in zip(cornerPool, corners) {
                     p.alphaValue = opacity
                     if p.corner != c.corner { p.corner = c.corner }
-                    if p.frame != c.rect { p.animator().setFrame(c.rect, display: true) }
+                    if replacing || p.frame != c.rect { p.animator().setFrame(c.rect, display: true) }
                 }
             }
             return
@@ -187,8 +199,12 @@ final class MaskController {
         while cornerPool.count < corners.count { cornerPool.append(CornerPane()) }
         for (p, c) in zip(cornerPool, corners) {
             Self.setAlpha(p, opacity)
+            // Its drawing depends only on the corner and the size: a pure move (every step of a
+            // drag) needs no redraw, but a pane reused for another corner must show the new shape
+            // in the same frame it moves (a queued redraw could show the old one for a frame).
+            let redraw = p.corner != c.corner || p.frame.size != c.rect.size
             if p.corner != c.corner { p.corner = c.corner }
-            Self.setFrame(p, c.rect, stopSlide: stopSlide, display: true)
+            Self.setFrame(p, c.rect, stopSlide: stopSlide, display: redraw)
         }
         for p in cornerPool.prefix(corners.count) where !p.isVisible { p.orderFrontRegardless() }
         for p in cornerPool.dropFirst(corners.count) where p.isVisible { p.orderOut(nil) }
@@ -238,12 +254,27 @@ final class MaskController {
             ctx.duration = Self.fadeDuration
             shown.forEach { $0.animator().alphaValue = 0 }
         }, completionHandler: { [weak self] in
-            guard let self, self.generation == g else { return }
-            self.hide()
+            MainActor.assumeIsolated {
+                guard let self, self.generation == g else { return }
+                self.hide()
+            }
         })
     }
 
     /// Drop cached panes, e.g. after a display configuration change.
+    /// Typical pane counts (one window lit, rounded corners): a cold first "on" then just shows them.
+    static let prewarmPanes = 12, prewarmCorners = 8
+
+    /// Creates the usual panes ahead of time, hidden (see `FocusController.prewarm`).
+    func prewarm() {
+        while pool.count < Self.prewarmPanes {
+            let p = MaskPane()
+            p.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
+            pool.append(p)
+        }
+        while cornerPool.count < Self.prewarmCorners { cornerPool.append(CornerPane()) }
+    }
+
     func reset() {
         hide()
         pool.forEach { $0.close() }

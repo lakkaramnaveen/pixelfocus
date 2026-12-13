@@ -4,7 +4,7 @@ import Security
 
 /// This app's own signature, and checks of other bundles against a code requirement, through the
 /// Security framework (no `codesign` subprocess, no command-line quoting).
-enum CodeSigning {
+nonisolated enum CodeSigning {   // pure Security calls: used from any thread
     struct Info {
         var teamID: String?
         var isDeveloperID: Bool

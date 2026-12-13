@@ -15,11 +15,15 @@ public enum FocusTarget: Equatable, Codable {
     }
 }
 
-/// One lit area. `isWindow` areas get rounded corners to match the window.
+/// One lit area. `isWindow` areas get rounded corners to match the window; others get
+/// `cornerRadius` if set (a notification banner's), or none.
 public struct Hole: Equatable {
     public var rect: CGRect
     public var isWindow: Bool
-    public init(rect: CGRect, isWindow: Bool) { self.rect = rect; self.isWindow = isWindow }
+    public var cornerRadius: CGFloat?
+    public init(rect: CGRect, isWindow: Bool, cornerRadius: CGFloat? = nil) {
+        self.rect = rect; self.isWindow = isWindow; self.cornerRadius = cornerRadius
+    }
 }
 
 /// What stays visible while focus mode is on.
@@ -161,6 +165,10 @@ public struct Resolution: Equatable {
 public struct HoleResolver {
     public var selfPID: Int32
     public var padding: CGFloat
+    /// The displays' frames (same coordinates as the windows'). The margin stays on the displays
+    /// a window is on: a window against the edge between two displays would otherwise light a
+    /// strip of the other one (seen: 30 pt of the built-in display beside a monitor's window).
+    public var displays: [CGRect] = []
     /// Which picture-in-picture windows may stay lit (Deep Focus allows only its apps' ones).
     public var allowsPictureInPicture: (WindowInfo) -> Bool
     /// Processes of the system picture-in-picture agent (Safari, TV, QuickTime): their PiP
@@ -182,12 +190,29 @@ public struct HoleResolver {
         // like other windows, so corner rounding uses one radius for every window area.
         let allowed = (source.pictureInPictureWindows() + source.floatingWindows()).filter(allowsPictureInPicture)
         for w in allowed + source.systemDialogWindows() where w.pid != selfPID {
-            let rect = w.frame.insetBy(dx: -padding, dy: -padding)
+            let rect = pad(w.frame)
             guard !r.holes.contains(where: { $0.rect.contains(rect) }) else { continue }
             r.holes.append(Hole(rect: rect, isWindow: true))
             r.extraCount += 1
         }
+        // Notification banners (in Deep Focus, not Notification Center's: they stay dark), with
+        // their own corners at rest (not a window's: see `NotificationBanners.areas`).
+        for (w, radius) in source.notificationBanners() where allowsPictureInPicture(w) && w.pid != selfPID {
+            guard !r.holes.contains(where: { $0.rect.contains(w.frame) }) else { continue }
+            r.holes.append(Hole(rect: w.frame, isWindow: false, cornerRadius: radius))
+            r.extraCount += 1
+        }
         return r
+    }
+
+    /// `frame` with the margin around it, kept to the displays the window is on.
+    public func pad(_ frame: CGRect) -> CGRect {
+        let grown = frame.insetBy(dx: -padding, dy: -padding)
+        guard padding > 0 else { return grown }
+        let on = displays.filter { $0.intersects(frame) }
+        guard let first = on.first else { return grown }
+        let bounds = on.dropFirst().reduce(first) { $0.union($1) }
+        return grown.intersection(bounds)
     }
 
     /// Whether `pid`'s video plays in a picture-in-picture window that may stay lit.
@@ -213,12 +238,13 @@ public struct HoleResolver {
 
         let windows = source.onScreenWindows()
 
-        func padded(_ r: CGRect) -> CGRect { r.insetBy(dx: -padding, dy: -padding) }
+        func padded(_ r: CGRect) -> CGRect { pad(r) }
 
         func focusedHole() -> CGRect? {
             guard let pid = source.frontmostPID else { return nil }
             if pid == selfPID || isControllingPiP(pid: pid, source: source) { return previous }
-            return WindowSelector.mainWindow(of: pid, in: windows).map { padded($0.frame) }
+            return WindowSelector.mainWindow(of: pid, in: windows, focused: { source.focusedWindowFrame(of: pid, stack: $0) }, mismatched: source.focusedWindowFrameMismatched)
+                .map { padded($0.frame) }
         }
 
         /// Shared handling for modes that track a specific window.
@@ -236,7 +262,7 @@ public struct HoleResolver {
         case .follow:
             // The front app's own pop-ups that sit away from its window (not merged into it).
             var holes = focusedHole().map { [Hole(rect: $0, isWindow: true)] } ?? []
-            if let pid = source.frontmostPID, pid != selfPID, let main = WindowSelector.mainWindow(of: pid, in: windows) {
+            if let pid = source.frontmostPID, pid != selfPID, let main = WindowSelector.mainWindow(of: pid, in: windows, focused: { source.focusedWindowFrame(of: pid, stack: $0) }, mismatched: source.focusedWindowFrameMismatched) {
                 for w in WindowSelector.detachedPopups(of: main, in: windows) {
                     holes.append(Hole(rect: padded(w.frame), isWindow: true))
                 }

@@ -21,6 +21,11 @@ public enum Command: Equatable {
     case login(Bool)
     /// Per-app rule: behavior nil = remove the rule. `pixelfocus app <bundle-id> <window|video|off|remove> [darkness]`
     case appRule(bundleID: String, behavior: AppBehavior?, darkness: Double?)
+    /// Lists the displays and whether each is blacked out. `pixelfocus displays`
+    case displays
+    /// Blacks out display `index` (1-based, as `displays` numbers them) or leaves it as is.
+    /// `pixelfocus display 2 off`
+    case display(index: Int, on: Bool)
 
 
     /// Parses CLI-style input: `["on"]`, `["darkness", "80"]`, or the wire form `["darkness:0.8"]`.
@@ -33,6 +38,11 @@ public enum Command: Equatable {
                 : arguments[0].dropFirst(4).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             guard let rule = Command.parseAppRule(fields) else { return nil }
             self = rule
+            return
+        }
+        // `display <n> <on|off>`: two values, sent as `display:<n>:<on|off>`.
+        if first == "display", arguments.count == 3 {
+            self.init(name: "display", value: "\(arguments[1]):\(arguments[2])")
             return
         }
         // Keep empty pieces: "" or ":" must parse to "unknown", never index into an empty array.
@@ -57,9 +67,16 @@ public enum Command: Equatable {
             URLComponents(string: "x:?" + q)?.queryItems?.first(where: { $0.name == "value" })?.value
         }
         self.init(name: name, value: value)
-        // Any web page can open a link (after one click on the browser's prompt): removing the
-        // login item and quitting stays a terminal command.
-        if self == .uninstall { return nil }
+        // Any web page can open a link (after one click on the browser's prompt), so a link never
+        // does what you'd want to agree to first: removing PixelFocus or its login item stays a
+        // terminal command; Deep Focus (locks you into one app, can turn Wi-Fi off) opens its
+        // window to start from; an update is checked for and offered, not installed.
+        switch self {
+        case .uninstall, .login: return nil
+        case .deepFocus(minutes: _?): self = .deepFocus(minutes: nil)
+        case .update(install: true): self = .update(install: false)
+        default: break
+        }
     }
 
     private init?(name: String, value: String?) {
@@ -94,20 +111,30 @@ public enum Command: Equatable {
         case "quit": self = .quit
         case "uninstall": self = .uninstall
         case "darkness":
-            guard let v = value.flatMap(Double.init), let d = Command.normalizeDarkness(v) else { return nil }
+            guard let v = value.flatMap(Command.decimal), let d = Command.normalizeDarkness(v) else { return nil }
             self = .darkness(d)
         case "deep-focus", "deepfocus", "restrict":
             switch value?.lowercased() {
             case nil, "", "open", "start": self = .deepFocus(minutes: nil)
             case "end", "stop", "off": self = .deepFocusEnd
             case let v?:
-                guard let m = Int(v).flatMap(DeepFocusSession.validMinutes) else { return nil }
+                // Same lengths as `on`: "50", "45m", "1h" (digits only: no "+30").
+                guard let m = FocusTimer.parseMinutes(v).flatMap(DeepFocusSession.validMinutes) else { return nil }
                 self = .deepFocus(minutes: m)
             }
         case "login", "open-at-login":
             switch value?.lowercased() {
             case "on", "true", "1", "yes": self = .login(true)
             case "off", "false", "0", "no": self = .login(false)
+            default: return nil
+            }
+        case "displays", "screens": self = .displays
+        case "display", "screen":
+            let f = (value ?? "").split(separator: ":").map { $0.lowercased() }
+            guard f.count == 2, let i = Int(f[0]), (1...16).contains(i) else { return nil }
+            switch f[1] {
+            case "on", "true", "1", "yes": self = .display(index: i, on: true)
+            case "off", "false", "0", "no": self = .display(index: i, on: false)
             default: return nil
             }
         case "auto-video", "autovideo":
@@ -122,7 +149,11 @@ public enum Command: Equatable {
     }
 
     static func parseAppRule(_ f: [String]) -> Command? {
-        guard f.count >= 2, !f[0].isEmpty, f[0].contains(".") else { return nil }
+        // A bundle ID is letters, digits, "." and "-" (some apps use "_"). Anything else is a typo, and
+        // "|" or ":" would be read differently by the running app (the wire form uses them).
+        guard f.count >= 2, f[0].contains("."),
+              f[0].unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0)) })
+        else { return nil }
         let behavior: AppBehavior?
         switch f[1].lowercased() {
         case "window": behavior = .window
@@ -133,7 +164,7 @@ public enum Command: Equatable {
         }
         var darkness: Double?
         if f.count >= 3, !f[2].isEmpty {
-            guard let v = Double(f[2]), let d = normalizeDarkness(v) else { return nil }
+            guard let v = Command.decimal(f[2]), let d = normalizeDarkness(v) else { return nil }
             darkness = d
         }
         if behavior == nil && darkness != nil { return nil }
@@ -142,6 +173,15 @@ public enum Command: Equatable {
 
     /// Accepts 50–100 (percent) or 0.5–1.0; anything else is rejected rather than clamped,
     /// so a typo can't silently produce a surprising result.
+    /// A plain decimal number ("80", "0.8", "80.5"), or nil. `Double("…")` also reads hexadecimal
+    /// ("0x50" is 80), exponents and "nan"/"inf": a typo shouldn't quietly become a setting.
+    static func decimal<S: StringProtocol>(_ s: S) -> Double? {
+        let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count), !parts[0].isEmpty, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) })
+        else { return nil }
+        return Double(s)
+    }
+
     static func normalizeDarkness(_ v: Double) -> Double? {
         let f = v > 1 ? v / 100 : v
         return (0.5...1.0).contains(f) ? f : nil
@@ -157,11 +197,36 @@ public enum Command: Equatable {
         case .deepFocusEnd: return "deep-focus:end"
         case .login(let on): return "login:\(on ? "on" : "off")"
         case .update(let install): return install ? "update:install" : "update"
+        case .display(let i, let on): return "display:\(i):\(on ? "on" : "off")"
         case .appRule(let id, let b, let d):
             let name: String
             switch b { case .window?: name = "window"; case .videoPlayer?: name = "video"; case .noBlackout?: name = "off"; case nil: name = "remove" }
             return "app:\(id)|\(name)|\(d.map { "\($0)" } ?? "")"
         default: return String(describing: self)
         }
+    }
+}
+
+
+extension Command {
+    /// The lines of `help` for one command, or nil if it isn't one: a usage line ("  display <n>
+    /// <on|off>", or "  on | off | toggle   turn …" for any of the three) and the deeper-indented
+    /// lines continuing it. For a known command given wrong arguments, shown instead of the
+    /// whole help.
+    public static func usage(of word: String, in help: String) -> String? {
+        var out: [String] = [], inside = false
+        for line in help.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("   ") {   // continues the line above
+                if inside { out.append(String(line)) }
+                continue
+            }
+            inside = false
+            guard line.hasPrefix("  ") else { continue }
+            let syntax = line.dropFirst(2).components(separatedBy: "   ")[0]
+            let names = syntax.split(separator: " ").filter { $0 != "|" && !$0.hasPrefix("<") && !$0.hasPrefix("[") }
+            inside = names.first == Substring(word) || (syntax.contains(" | ") && names.contains(Substring(word)))
+            if inside { out.append(String(line)) }
+        }
+        return out.isEmpty ? nil : out.joined(separator: "\n")
     }
 }

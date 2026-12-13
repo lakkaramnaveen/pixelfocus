@@ -23,11 +23,25 @@ final class DockRevealer {
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     var isInstalled: Bool { !strips.isEmpty }
+    /// The Dock's edge the strips were put on.
+    private var installedEdge: DockEdge?
+    private var edgeCheckedAt: TimeInterval = 0
+
+    /// Whether the Dock has moved to another edge since the strips were put on (moved in System
+    /// Settings, or `defaults` and a Dock restart): left where they were, they'd never reveal it.
+    /// Its preferences are read at most once a second.
+    var dockMoved: Bool {
+        guard isInstalled, now - edgeCheckedAt >= 1 else { return false }
+        edgeCheckedAt = now
+        return Self.dock.edge != installedEdge
+    }
 
     /// Puts the hot strips on `screens` (the displays being blacked out).
     func install(screens: [NSScreen]) {
         remove()
         let edge = Self.dock.edge
+        installedEdge = edge
+        edgeCheckedAt = now
         for r in DockReveal.hotStrips(screens: screens.map(\.frame), edge: edge) {
             guard let screen = screens.first(where: { $0.frame.intersects(r) }) else { continue }
             let p = HotStripPane(frame: r)
@@ -53,7 +67,7 @@ final class DockRevealer {
         strips.forEach { $0.orderOut(nil) }   // inside the hole now; the Dock needs the pointer
         onChange?(area)
         exitTimer?.invalidate()
-        let t = Timer(timeInterval: 0.125, repeats: true) { [weak self] _ in self?.checkPointer() }
+        let t = Timer(timeInterval: 0.125, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkPointer() } }
         t.tolerance = 0.03
         RunLoop.main.add(t, forMode: .common)
         exitTimer = t
@@ -109,6 +123,9 @@ private final class HotStripPane: NSPanel {
     }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    // Purely visual: hidden from VoiceOver and other assistive apps, which otherwise list every
+    // pane as an untitled dialog (measured: 19 of them with one window lit).
+    override func isAccessibilityElement() -> Bool { false }
 }
 
 private final class HotStripView: NSView {

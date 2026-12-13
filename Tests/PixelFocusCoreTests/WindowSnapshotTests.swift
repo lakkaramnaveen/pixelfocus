@@ -38,4 +38,15 @@ final class WindowSnapshotTests: XCTestCase {
         let backdrop = RawWindow(id: 1, pid: 99, layer: 24, alpha: 1, frame: CGRect(x: 0, y: 1073, width: 1728, height: 44))
         XCTAssertTrue(classify([backdrop]).floating.isEmpty)
     }
+
+    /// Measured (macOS 27): `osascript -e 'display dialog …'` shows a layer-8 window of an app with
+    /// no bundle id, and it stayed black the whole time (and, osascript being in front, so did
+    /// everything else). An app's dialog is lit, bundle id or not; the window server's isn't.
+    func testDialogOfAnAppWithoutBundleIDIsFloating() {
+        let dialog = RawWindow(id: 1, pid: 77, layer: 8, alpha: 1, frame: CGRect(x: 654, y: 271, width: 420, height: 132))
+        let backdrop = RawWindow(id: 2, pid: 99, layer: 24, alpha: 1, frame: CGRect(x: 0, y: 1084, width: 1728, height: 33))
+        let s = WindowSnapshot.classify([dialog, backdrop], screens: [screen], selfPID: 1, maskLayer: 26,
+                                        bundleID: { _ in nil }, isApp: { $0 == 77 })
+        XCTAssertEqual(s.floating.map(\.id), [1])
+    }
 }

@@ -42,6 +42,34 @@ final class FocusController {
     private let dock = DockRevealer()
     /// The front app's window events (focus, move, resize…), for an instant refresh.
     private let windowEvents = WindowEventWatcher()
+    /// Notification Center's: a banner appearing, changing or leaving is lit (or not) at once,
+    /// instead of at the next poll, up to seconds later, hidden under the black until then.
+    private let notificationEvents = WindowEventWatcher(extraNotifications: [
+        kAXUIElementDestroyedNotification, kAXLayoutChangedNotification])
+    /// The Dock's: it announces Mission Control, App Exposé and Show Desktop opening and closing
+    /// (measured: a selection change on its list), so the black steps aside with them, not at the
+    /// next poll.
+    private let dockEvents = WindowEventWatcher(extraNotifications: [kAXSelectedChildrenChangedNotification])
+    /// Set by the app: whether the black steps aside for Mission Control and the like (not in Deep
+    /// Focus, which keeps you on its apps).
+    var stepsAsideForOverview: () -> Bool = { true }
+    /// The black is hidden for a system overview (see `refresh`).
+    private var overviewHidden = false
+    /// Looks after an app comes forward (see the activation handler), and which switch they're for.
+    /// Every 25 ms for half a second: an alert zooming in counts once it's 40 pt across, ~160 ms
+    /// after its app comes forward (measured), and is followed frame by frame from then on.
+    /// (Each look is a window-list query and a resolve: well under 1 ms.)
+    static let activationSettleDelays: [TimeInterval] = stride(from: 0.025, through: 0.5, by: 0.025).map { $0 }
+    private var activationGeneration = 0
+    /// After an overview closes; its windows take up to ~1.4 s to land (measured: Show Desktop
+    /// ended by bringing an app forward).
+    static let overviewSettleDelays: [TimeInterval] = [0.05, 0.12, 0.25, 0.4, 0.6, 0.8, 1.05, 1.5]
+    static let overviewGoneAfter: TimeInterval = 0.03
+    static let overviewCheckInterval: TimeInterval = 0.1
+    private var overviewTimer: Timer?
+    private var returningFromOverview = false
+    private var dockEventGeneration = 0
+    private var overviewGoneSince: TimeInterval?
     /// The Dock's area while the pointer is on it (lit on top of the mode's own areas).
     private var dockArea: CGRect?
     /// Last mouse drag (moving or resizing a window): the hole must stick to it, not slide.
@@ -60,6 +88,7 @@ final class FocusController {
     private var needsApply = true
     private var timer: Timer?
     private var mouseMonitor: Any?
+    private var modifierMonitor: Any?
     private var lastInteraction: TimeInterval?
     private var lastChange: TimeInterval?
     private var displaysAsleep = false
@@ -81,21 +110,74 @@ final class FocusController {
             // A window moving or resizing (zoom, a window-manager shortcut): the black sticks to
             // it like during a drag, instead of sliding after it.
             if moved { self.lastDrag = self.now }
+            // The pointer is dragging it: the mouse monitor already follows at the pointer's pace,
+            // and these reports come later, from the app (measured: 71 extra refreshes on top of
+            // 203 in a 2 s drag). The refreshes after the burst settles still run.
+            if moved, self.now - self.lastDragRefresh < Self.dragFollowsMouse { return }
+            // The app just announced a change: read the window list anew rather than the one from
+            // a few ms ago (still in the old order). Only here: forcing a fresh read on every
+            // refresh (drags, timer ticks) cost ~35 % more CPU while dragging, for nothing visible.
+            self.refreshForEvent()
+            self.pullNextTick()
+        }
+        dockEvents.onChange = { [weak self] _ in
+            guard let self, self.isActive else { return }
+            // The Dock announces an overview before its window is up (up to ~0.3 s later), and as
+            // it closes: look again until it shows (or is gone). It also announces each step
+            // through the ⌘Tab switcher: a newer announcement replaces the pending looks, so four
+            // Tabs make one series, not four.
+            self.dockEventGeneration &+= 1
+            let generation = self.dockEventGeneration
+            for d in [0] + Self.overviewSettleDelays {
+                DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                    guard let self, self.isActive, d == 0 || generation == self.dockEventGeneration else { return }
+                    SystemWindowSource.invalidateSnapshot()
+                    self.refresh()
+                }
+            }
+            self.lastChange = self.now
+            self.pullNextTick()
+        }
+        NotificationBannerLocator.onLateAnswer = { [weak self] in
+            guard let self, self.isActive else { return }
+            SystemWindowSource.invalidateSnapshot()
             self.refresh()
+        }
+        notificationEvents.onChange = { [weak self] _ in
+            NotificationBannerLocator.invalidate()
+            guard let self, self.isActive else { return }
+            SystemWindowSource.invalidateSnapshot()
+            self.lastChange = self.now
+            self.refresh()
+            self.pullNextTick()
         }
         let ws = NSWorkspace.shared.notificationCenter
         let nc = NotificationCenter.default
-        func on(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping () -> Void) {
-            tokens.append(c.addObserver(forName: n, object: nil, queue: .main) { _ in f() })
+        func on(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping @MainActor @Sendable () -> Void) {
+            tokens.append(c.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { f() } })
         }
         on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in
-            self?.invalidate()        // light the new app first: watching it talks to the app
-            self?.watchFrontApp()
+            guard let self else { return }
+            self.invalidate()        // light the new app first: watching it talks to the app
+            self.watchFrontApp()
+            // An app often shows its window a moment after it comes forward (a script's dialog,
+            // measured: 100–300 ms), before its window events are being watched: look again
+            // instead of waiting for the next poll (up to 250 ms). A newer switch replaces these.
+            self.activationGeneration &+= 1
+            let generation = self.activationGeneration
+            for d in Self.activationSettleDelays {
+                DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                    guard let self, self.isActive, generation == self.activationGeneration else { return }
+                    SystemWindowSource.invalidateSnapshot()
+                    self.refresh()
+                }
+            }
         }
         on(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.invalidate() }
         on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplaysAsleep(true) }
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
         on(nc, NSApplication.didChangeScreenParametersNotification) { [weak self] in
+            Log.displays.notice("displays changed: \(NSScreen.screens.count) now")
             self?.mask.reset()
             self?.dock.remove()   // strips sit on screen edges; reinstalled for the new layout
             self?.dropOffscreenCrops()
@@ -103,7 +185,7 @@ final class FocusController {
         }
     }
 
-    deinit { tokens.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) } }
+    deinit { MainActor.assumeIsolated { tokens.forEach { NotificationCenter.default.removeObserver($0); NSWorkspace.shared.notificationCenter.removeObserver($0) } } }
 
     var statusDescription: String { isEnabled ? "on (\(mode.name))" : "off" }
 
@@ -118,12 +200,25 @@ final class FocusController {
         tracker.focusChanged(on: on)
         if on {
             installMouseMonitor()
-            watchFrontApp()
+            // The black first: the window watchers only matter for what changes next, and setting
+            // them up talks to other apps (measured: 15–20 ms each the first time, ~1 ms after),
+            // which held back the first frame.
             invalidate()
+            CATransaction.flush()
+            DispatchQueue.main.async { [weak self] in
+                self?.watchFrontApp()
+                self?.watchNotificationCenter()
+                self?.watchDock()
+            }
         } else {
             timer?.invalidate(); timer = nil
             removeMouseMonitor()
             windowEvents.stop()
+            notificationEvents.stop()
+            dockEvents.stop()
+            overviewHidden = false
+            overviewGoneSince = nil
+            overviewTimer?.invalidate(); overviewTimer = nil
             dock.remove()
             if animates { mask.fadeOut() } else { mask.hide() }
             mode = .follow
@@ -134,10 +229,37 @@ final class FocusController {
         onStateChange?()
     }
 
+    /// Done once shortly after launch, so the first "on" of the day isn't the slow one: the black
+    /// panes are created (each is a window-server window: ~35–45 ms for a typical layout, cold)
+    /// and the window list and app bundle ids are read once.
+    func prewarm() {
+        guard !isEnabled else { return }
+        mask.prewarm()
+        _ = source.onScreenWindows()
+        _ = source.floatingWindows()
+        _ = source.notificationBanners()
+    }
+
     /// Follows the app in front (FrontApp has already taken it from the switch notification).
     private func watchFrontApp() {
         guard isEnabled else { return }
-        windowEvents.watch(FrontApp.current?.processIdentifier)
+        windowEvents.watch(FrontApp.currentPID)
+    }
+
+    /// Notification Center runs as long as you're logged in; if it's restarted, the first banner
+    /// from the new one is found by polling, and `refresh` follows it from then on.
+    private func watchNotificationCenter(seen pid: pid_t? = nil) {
+        guard isEnabled else { return }
+        let pid = pid ?? NSRunningApplication.runningApplications(withBundleIdentifier: NotificationBanners.bundleID)
+            .first?.processIdentifier
+        notificationEvents.watch(pid)
+    }
+
+    /// The Dock is restarted now and then (`killall Dock`, changing some of its settings): then
+    /// watched again from the next refresh (see `refresh`).
+    private func watchDock() {
+        guard isEnabled else { return }
+        dockEvents.watch(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier)
     }
 
     /// Whether changes may be animated: the setting is on and Reduce Motion is off.
@@ -189,7 +311,7 @@ final class FocusController {
 
     /// The main window of a given app (used to pin a video player).
     func mainWindow(ofPID pid: Int32) -> WindowInfo? {
-        WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
+        WindowSelector.mainWindow(of: pid, in: source.onScreenWindows(), focused: { [source] in source.focusedWindowFrame(of: pid, stack: $0) }, mismatched: source.focusedWindowFrameMismatched)
     }
 
     /// The system picture-in-picture agent's processes (usually one; none until a PiP opens).
@@ -214,7 +336,7 @@ final class FocusController {
     /// The window the user is focused on (never ours), used to pin.
     func focusedWindow() -> WindowInfo? {
         guard let pid = source.frontmostPID, pid != getpid() else { return nil }
-        return WindowSelector.mainWindow(of: pid, in: source.onScreenWindows())
+        return WindowSelector.mainWindow(of: pid, in: source.onScreenWindows(), focused: { [source] in source.focusedWindowFrame(of: pid, stack: $0) }, mismatched: source.focusedWindowFrameMismatched)
     }
 
     func window(at point: CGPoint) -> WindowInfo? {
@@ -238,14 +360,58 @@ final class FocusController {
 
     private var isVideoMode: Bool { if case .video = mode { return true } else { return false } }
 
+    /// When the last refresh ran.
+    private var lastRefreshAt: TimeInterval = 0
+    private var deferredRefresh: DispatchWorkItem?
+    /// Refreshes for window events and pop-ups following come at most once a display frame.
+    static let eventRefreshInterval: TimeInterval = 1.0 / 60
+
+    /// A refresh on a fresh window list, for a change an app reported: now, or if one ran less
+    /// than a frame ago, at the next frame (one, however many reports come meanwhile). An app
+    /// moving its own window (window managers, animations, scripts) reports each step, and each
+    /// report brought ~3 refreshes (its settle reads, plus pop-up following): measured, 140 a
+    /// second for 43 moves, ~40 % CPU. Mouse drags have their own pace (`dragRefreshInterval`).
+    private func refreshForEvent() {
+        let wait = lastRefreshAt + Self.eventRefreshInterval - now
+        guard wait > 0 else {
+            SystemWindowSource.invalidateSnapshot()
+            refresh()
+            return
+        }
+        guard deferredRefresh == nil else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.deferredRefresh = nil
+            SystemWindowSource.invalidateSnapshot()
+            self.refresh()
+        }
+        deferredRefresh = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: w)
+    }
+
     private func refresh() {
         guard isActive else { return }
-        let resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding),
+        lastRefreshAt = now
+        defer {
+            // The front app couldn't say which window is focused (busy, just relaunched): ask again
+            // shortly, as no event may come.
+            if let delay = SystemWindowSource.takeFocusRetry() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.refresh()
+                }
+            }
+        }
+        var resolver = HoleResolver(selfPID: getpid(), padding: CGFloat(settings.padding),
                                     systemPiPPIDs: isVideoMode ? Self.systemPiPPIDs() : [],   // only video mode asks
                                     allowsPictureInPicture: allowsPictureInPicture)
+        if settings.padding > 0 { resolver.displays = NSScreen.screens.map(\.frame) }
         // `previous` is the mode's own area: a picture-in-picture window must never become it.
         let result = resolver.resolve(mode: mode, source: source, previous: modeHole)
         modeHole = result.hole
+        // Notification Center was restarted: its first banner was found by polling; watch the new one.
+        if let p = NotificationBannerLocator.lastOverlayPID, p != notificationEvents.pid {
+            watchNotificationCenter(seen: p)
+        }
 
         let modeChanged = result.mode != mode
         mode = result.mode
@@ -253,7 +419,65 @@ final class FocusController {
 
         syncDock()
 
-        if blackoutPaused {
+        if let p = dockEvents.pid, kill(p, 0) != 0 { watchDock() }   // the Dock was restarted
+
+        // Mission Control, App Exposé, Show Desktop: you're choosing a window (or looking at the
+        // desktop), which the black would cover, all but the front window's thumbnail. Step aside,
+        // keeping the mode; back as soon as it closes.
+        var overview = source.systemOverviewShown && stepsAsideForOverview()
+        // Gone only once it stays gone: one snapshot mid-animation can miss it (seen: the black
+        // flashed back over Mission Control). Looked at again 30 ms on.
+        if overviewHidden, !overview, isActive, stepsAsideForOverview() {
+            if let since = overviewGoneSince {
+                if now - since < Self.overviewGoneAfter - 0.005 { overview = true }   // timers may fire a hair early
+            } else {
+                overviewGoneSince = now
+                overview = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.overviewGoneAfter) { [weak self] in
+                    guard let self, self.isActive, self.overviewHidden else { return }
+                    SystemWindowSource.invalidateSnapshot()
+                    self.refresh()
+                }
+            }
+        } else {
+            overviewGoneSince = nil
+        }
+        if overview != overviewHidden {
+            overviewHidden = overview
+            if overview {
+                mask.hide()   // at once: the overview animates in itself, over where the black was
+                appliedRects = []
+                needsApply = true
+                // Nothing announces Show Desktop ending (it ends when you bring an app forward, and
+                // that refresh can still see it): look every 0.1 s while one is up.
+                overviewTimer?.invalidate()
+                let t = Timer(timeInterval: Self.overviewCheckInterval, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, self.isActive, self.overviewHidden else { return }
+                        SystemWindowSource.invalidateSnapshot()
+                        self.refresh()
+                    }
+                }
+                t.tolerance = 0.02
+                RunLoop.main.add(t, forMode: .common)
+                overviewTimer = t
+            } else {
+                overviewTimer?.invalidate(); overviewTimer = nil
+                returningFromOverview = true   // no fade back in: the overview's own closing animation is the transition
+                // Your windows slide back into place (from off screen, for Show Desktop), moved by
+                // the window server, so no event comes when they land: look again as they do.
+                for d in Self.overviewSettleDelays {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                        guard let self, self.isActive, !self.overviewHidden else { return }
+                        SystemWindowSource.invalidateSnapshot()
+                        self.refresh()
+                    }
+                }
+            }
+            syncDock()
+        }
+
+        if blackoutPaused || overviewHidden {
             holes = result.holes
             needsApply = true      // re-apply once the pause ends
             if modeChanged { onStateChange?() }
@@ -261,16 +485,33 @@ final class FocusController {
         }
 
         if result.holes != holes || needsApply {
+            // Pop-ups, banners and dialogs (after the mode's own areas). One that's new or changing
+            // is usually animating in (an alert zooms from a few points to full size over ~400 ms):
+            // follow it frame by frame, without the slide, until it settles.
+            let extras = Array(result.holes.suffix(result.extraCount))
+            // The mode's own areas changing in place (a sheet sliding out and growing) are followed
+            // the same way: instantly, frame by frame, until they settle.
+            let oldMode = Array(holes.dropLast(lastExtras.count)), newMode = Array(result.modeHoles)
+            let reshaping = PopupMotion.isReshaping(oldMode, newMode)
+            // Lit a step ahead too, like pop-ups: a sliding sheet's leading edge was black for a frame.
+            let modeLead = reshaping ? PopupMotion.leading(newMode, previous: oldMode) : newMode
+            let popupMoving = extras != lastExtras && !extras.isEmpty
+            // Lit with a margin of its last step, so the next frame's growth isn't black until seen.
+            let lead = popupMoving ? PopupMotion.leading(extras, previous: lastExtras) : extras
+            popupLeading = lead != extras || modeLead != newMode
+            lastExtras = extras
+            if popupMoving || reshaping { schedulePopupFollow() }
             holes = result.holes
             needsApply = false
             lastChange = now
-            let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly)
+            let screens = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays)
             let keepMenuBar = settings.keepMenuBar || forceMenuBar
-            let lit = holes.map(\.rect) + (dockArea.map { [$0] } ?? [])
+            let drawn = modeLead + lead
+            let lit = drawn.map(\.rect) + (dockArea.map { [$0] } ?? [])
             let rects = MaskLayout.rects(screens: screens, holes: lit, keepMenuBar: keepMenuBar)
             // Round corners only for areas that are whole windows (not crops or video players).
             let corners = settings.roundCorners
-                ? MaskLayout.cornerPatches(screens: screens, holes: holes,
+                ? MaskLayout.cornerPatches(screens: screens, holes: drawn,
                                            radius: Self.windowCornerRadius + CGFloat(settings.padding),
                                            keepMenuBar: keepMenuBar)
                     .filter { c in dockArea.map { !$0.intersects(c.rect) } ?? true }
@@ -278,9 +519,11 @@ final class FocusController {
             // Slide on window switches and scrolls; never while a window is being dragged or
             // resized (the hole must stick to it), nor while the Dock comes and goes.
             let dragging = lastDrag.map { now - $0 < policy.interactionWindow } ?? false
-            let transition: MaskController.Transition = animates && !dragging && !dockChanged ? .animated : .instant
+            let transition: MaskController.Transition = animates && !dragging && !dockChanged && !returningFromOverview && !popupMoving && !reshaping && !droppingMargin ? .animated : .instant
             dockChanged = false
-            let underDock = dockArea.map { DockReveal.underDock(area: $0, holes: holes.map(\.rect)) } ?? []
+            droppingMargin = false
+            returningFromOverview = false
+            let underDock = dockArea.map { DockReveal.underDock(area: $0, holes: drawn.map(\.rect)) } ?? []
             mask.apply(rects: rects, corners: corners, underDock: underDock, opacity: CGFloat(opacity),
                        blockClicks: settings.blockClicks, transition: transition)
             appliedRects = rects
@@ -289,28 +532,59 @@ final class FocusController {
     }
 
     private var dockChanged = false
+    private var lastExtras: [Hole] = []
+    /// The pop-ups are drawn with a leading margin (see `PopupMotion.leading`).
+    private var popupLeading = false
+    /// The next apply only takes the margin away: at once, not as a slide (a slide of the window's
+    /// own panes, overtaken by the next frame of a window moving, could finish on the old place).
+    private var droppingMargin = false
+    private var popupFollow: DispatchWorkItem?
+    /// About one display frame: a pop-up animating in is followed at this pace.
+    static let popupFollowInterval: TimeInterval = 1.0 / 60
+
+    private func schedulePopupFollow() {
+        guard popupFollow == nil else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.popupFollow = nil
+            if self.popupLeading { self.needsApply = true; self.droppingMargin = true }   // settled: drop the margin
+            self.refreshForEvent()
+        }
+        popupFollow = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.popupFollowInterval, execute: w)
+    }
+
+    /// The displays the Dock's hot strips were put on.
+    private var dockScreens: [CGRect] = []
 
     /// Hot strips at the Dock's edge while the blackout is showing and the setting is on.
     private func syncDock() {
-        let want = settings.revealDock && isActive && !blackoutPaused
-        if want && !dock.isInstalled {
-            let covered = ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly).map(\.frame)
+        let want = settings.revealDock && isActive && !blackoutPaused && !overviewHidden
+        let covered = want ? ScreenInfo.toCover(ScreenInfo.current, builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays).map(\.frame) : []
+        // Also when the displays being blacked out change (one switched off or on).
+        if want && (!dock.isInstalled || dock.dockMoved || covered != dockScreens) {
+            dockScreens = covered
             dock.install(screens: NSScreen.screens.filter { covered.contains($0.frame) })
         } else if !want && dock.isInstalled {
             dock.remove()
         }
     }
 
+    /// How long until the next poll at the current rate (nil: none needed).
+    private var nextInterval: TimeInterval? {
+        policy.interval(now: now, lastInteraction: lastInteraction, lastChange: lastChange, mode: mode,
+                        windowEvents: windowEvents.pid != nil)
+    }
+
     /// One-shot timers rescheduled after every tick, so the rate can change between ticks.
     private func scheduleNext() {
         timer?.invalidate(); timer = nil
-        guard isActive,
-              let interval = policy.interval(now: now, lastInteraction: lastInteraction,
-                                             lastChange: lastChange, mode: mode,
-                                             windowEvents: windowEvents.pid != nil) else { return }
+        guard isActive, let interval = nextInterval else { return }
         let t = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-            self?.refresh()
-            self?.scheduleNext()
+            MainActor.assumeIsolated {
+                self?.refresh()
+                self?.scheduleNext()
+            }
         }
         t.tolerance = interval * 0.25   // lets macOS coalesce wakeups
         RunLoop.main.add(t, forMode: .common)
@@ -337,20 +611,39 @@ final class FocusController {
             } else {
                 self.refresh()   // click = maybe a focus change; up = drop
             }
-            // Only pull the next tick *earlier*. Rescheduling on every drag event (~120 Hz) would
-            // keep pushing the timer out so it never fires.
-            if let t = self.timer, t.fireDate.timeIntervalSinceNow <= self.policy.interactive { return }
-            self.scheduleNext()
+            self.pullNextTick()
         }
+        // Shortcuts that open another app's pop-up without switching apps (the emoji picker,
+        // a launcher, a password manager's panel) send no window event to follow: at the idle
+        // rate it stayed black for up to 1.5 s. A modifier key going down or up starts the fast
+        // rate too. `flagsChanged` carries only which modifiers are held, never typed text;
+        // without Accessibility permission macOS just doesn't deliver it.
+        modifierMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] _ in
+            guard let self, self.isActive else { return }
+            self.lastInteraction = self.now
+            self.pullNextTick()
+        }
+    }
+
+    /// After a change or interaction: reschedule so the faster rate starts now, not after a
+    /// pending idle tick (up to 3 s). Only ever *earlier*: rescheduling on every event of a burst
+    /// (~120 Hz while dragging) would keep pushing the timer out so it never fires.
+    private func pullNextTick() {
+        if let t = timer, let next = nextInterval, t.fireDate.timeIntervalSinceNow <= next { return }
+        scheduleNext()
     }
 
     private var lastDragRefresh: TimeInterval = 0
     /// At most 120 refreshes a second while dragging (one window-server query each, ~0.3 ms).
     private static let dragRefreshInterval: TimeInterval = 1.0 / 120
+    /// A move reported this soon after a mouse-drag refresh is that drag's.
+    private static let dragFollowsMouse: TimeInterval = 0.05
 
     private func removeMouseMonitor() {
         if let m = mouseMonitor { NSEvent.removeMonitor(m) }
         mouseMonitor = nil
+        if let m = modifierMonitor { NSEvent.removeMonitor(m) }
+        modifierMonitor = nil
     }
 
     /// No polling while displays are off; panes are rebuilt on wake because the display

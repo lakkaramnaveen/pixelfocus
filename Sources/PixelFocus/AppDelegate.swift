@@ -54,10 +54,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Lifecycle
 
+    /// SIGTERM (launchd stopping the login agent, `kill`, `pkill`) quits like the menu's Quit: by
+    /// default the process just died, skipping `applicationWillTerminate`, so a Deep Focus session
+    /// left its apps hidden and Wi-Fi off.
+    private var terminationSignal: DispatchSourceSignal?
+
     func applicationDidFinishLaunching(_ note: Notification) {
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { Log.app.notice("SIGTERM: quitting"); NSApp.terminate(nil) }
+        term.resume()
+        terminationSignal = term
         menu = StatusMenu(app: self)
+        Log.app.notice("launched \(appVersion, privacy: .public), \(NSScreen.screens.count) display(s), Accessibility \(VideoLocator.isTrusted ? "allowed" : "not allowed", privacy: .public)")
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }
+        // Once launch has settled, out of the way of anything restored at launch.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.focus.prewarm() }
         wireFocusTracker()
         // Deep Focus: a blocked app's picture-in-picture video must not stay lit. System PiP
         // (PIPAgent) can't be traced to its app, so it's dark during a session.
@@ -66,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let id = SystemWindowSource.bundleID(w.pid) else { return false }
             return s.allowedBundleIDs.contains(id)
         }
+        focus.stepsAsideForOverview = { [weak self] in self?.deepFocus.session == nil }
         focus.onEvent = { [weak self] e in
             if e == .targetClosed { self?.targetClosed() }
             if e == .areaOffscreen { self?.hint("Display disconnected · its area is no longer lit") }
@@ -102,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.evaluateAutomation()
             }.store(in: &cancellables)
 
+        CommandChannel.makeToken()   // before listening: commands without it are ignored
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(remoteCommand(_:)), name: Notify.name, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -141,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             handle(cmd)
         } else if restoreSession() {
             // Back after a crash: the user's blackout matters more than launch options.
+            Log.app.notice("restored the focus session from before (crash or forced quit)")
         } else if !settings.hasOnboarded {
             showOnboarding()
         } else if settings.enableOnLaunch {
@@ -158,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ note: Notification) {
+        Log.app.notice("quitting")
         isTerminating = true
         deepFocus.end()   // restores Wi-Fi; a crash instead is recovered on next launch
         focus.setEnabled(false)
@@ -241,6 +258,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.restartingForUpdate = true
             self.preserveSessionOnExit = true
+            let d = UserDefaults.standard
+            if let rec = FocusSessionRecord.forDeliberateRestart(d.data(forKey: Self.sessionKey)) {
+                d.set(rec, forKey: Self.sessionKey)
+            }
             NSApp.terminate(nil)
         }
     }
@@ -289,7 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         focusTimerFire?.invalidate()
         focusTimerFire = nil
         guard let timer = focusTimer else { return }
-        let t = Timer(fire: timer.endsAt, interval: 0, repeats: false) { [weak self] _ in self?.checkFocusTimer() }
+        let t = Timer(fire: timer.endsAt, interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.checkFocusTimer() } }
         t.tolerance = 1
         RunLoop.main.add(t, forMode: .common)
         focusTimerFire = t
@@ -366,7 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Per-app rules
 
     @objc private func frontAppChanged() {
-        if FrontApp.current?.processIdentifier != ruleVideoDeclinedPID {
+        if FrontApp.currentPID != ruleVideoDeclinedPID {
             ruleVideoDeclinedPID = nil
         }
         applyAppRule()
@@ -470,8 +491,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// From the `pixelfocus` command or a second launch, with this launch's token (any other app
+    /// can post here too: see `CommandChannel`). Queries are answered on the name it asked for.
     @objc private func remoteCommand(_ n: Notification) {
-        guard let s = n.object as? String, let cmd = Command(arguments: [s]) else { return }
+        guard CommandChannel.isAuthorized(n) else { Log.commands.error("ignored a command without PixelFocus's token"); return }
+        guard let s = n.object as? String, let cmd = Command(arguments: [s]) else { Log.commands.error("ignored an unreadable command"); return }
+        Log.commands.info("command \(cmd.wireValue.split(separator: ":").first.map(String.init) ?? "", privacy: .public)")
+        if let text = queryText(cmd) {
+            if let reply = CommandChannel.replyName(n) {
+                DistributedNotificationCenter.default().postNotificationName(reply, object: text, userInfo: nil, deliverImmediately: true)
+            }
+            return
+        }
         handle(cmd)
     }
 
@@ -527,6 +558,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             r.savingsCalibrated = PowerMeter.hasBattery ? meter.isCalibrated : nil
             r.updateAvailable = updater.available.map { $0.version?.description ?? $0.tag }
             return r.lines().joined(separator: "\n")
+        case .displays:
+            return ScreenInfo.listing(ScreenInfo.current, builtInOnly: settings.builtInOnly,
+                                      uncovered: settings.uncoveredDisplays).joined(separator: "\n")
         case .savings:
             return meter.model.reportLines(now: Date(), currentWatts: meter.currentSavingsWatts,
                                            fullChargeWh: PowerMeter.read()?.fullChargeWh).joined(separator: "\n")
@@ -592,9 +626,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if install { installUpdateNow() } else { checkForUpdates() }
         case .darkness(let d): settings.opacity = d
         case .autoVideo(let m): settings.autoVideo = m
-        case .status, .doctor, .savings, .stats:
-            DistributedNotificationCenter.default().postNotificationName(
-                Notify.reply, object: queryText(command), userInfo: nil, deliverImmediately: true)
+        case .display(let i, let on):
+            if let err = setDisplay(i, on: on) { HUD.shared.show(err, duration: 3) }
+        case .status, .doctor, .savings, .stats, .displays:
+            break   // answered by `remoteCommand` to the asker only, never broadcast
         case .quit: quit()
         case .uninstall:
             // Confirm first: removing the login item and then having the user keep focusing
@@ -635,7 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func followFocus() {
         automation.userSetEnabled(true, onBattery: power.onBattery)
-        ruleVideoDeclinedPID = FrontApp.current?.processIdentifier
+        ruleVideoDeclinedPID = FrontApp.currentPID
         ruleVideoActive = false
         focus.setMode(.follow)
     }
@@ -873,7 +908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Rule-driven video mode follows window switches inside the app (e.g. another Chrome window).
         if ruleVideoActive, let main = focus.mainWindow(ofPID: win.pid), main.id != id,
-           FrontApp.current?.processIdentifier == win.pid {
+           FrontApp.currentPID == win.pid {
             focusVideo(pid: win.pid, automatic: true)
             return
         }
@@ -893,8 +928,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func scheduleVideoRescan(after delay: TimeInterval) {
         videoRefreshTimer?.invalidate()
         let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
-            self?.videoRefreshTimer = nil
-            self?.rescanVideo()
+            MainActor.assumeIsolated {
+                self?.videoRefreshTimer = nil
+                self?.rescanVideo()
+            }
         }
         t.tolerance = delay * 0.25
         RunLoop.main.add(t, forMode: .common)
@@ -969,6 +1006,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func toggleKeepMenuBar() { settings.keepMenuBar.toggle() }
 
+    /// The menu's "Black Out Displays" items (tag: the display's number, from 1).
+    @objc func toggleDisplay(_ sender: NSMenuItem) {
+        let screens = ScreenInfo.current
+        guard screens.indices.contains(sender.tag - 1) else { return }
+        let s = screens[sender.tag - 1]
+        setDisplay(sender.tag, on: !s.isCovered(builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays))
+    }
+
+    /// Blacks out display `index` (1-based, as listed) or leaves it as is. Returns an error message.
+    @discardableResult
+    func setDisplay(_ index: Int, on: Bool) -> String? {
+        let screens = ScreenInfo.current
+        guard screens.indices.contains(index - 1) else { return "No display \(index) (there are \(screens.count))" }
+        let screen = screens[index - 1]
+        guard !screen.id.isEmpty else { return "macOS gives no identity for display \(index)" }
+        let r = ScreenInfo.setting(screen, covered: on, among: screens,
+                                   builtInOnly: settings.builtInOnly, uncovered: settings.uncoveredDisplays)
+        if r.builtInOnly != settings.builtInOnly { settings.builtInOnly = r.builtInOnly }
+        if r.uncovered != settings.uncoveredDisplays { settings.uncoveredDisplays = r.uncovered }
+        hint("\(screen.name.isEmpty ? "Display \(index)" : screen.name): \(on ? "blacked out" : "left as is")")
+        return nil
+    }
+
     @objc func toggleLogin() {
         if let err = LoginItem.set(!LoginItem.isEnabled) { HUD.shared.show("Open at Login: \(err)", duration: 4) }
         if LoginItem.needsApproval { LoginItem.openSystemSettings() }
@@ -1012,7 +1072,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let at = recheckAt {
             let delay = max(0.1, at - ProcessInfo.processInfo.systemUptime)
-            let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.evaluateAutomation() }
+            let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.evaluateAutomation() } }
+            t.tolerance = min(1, delay * 0.1)   // seconds away: let macOS group the wake-up with others
             RunLoop.main.add(t, forMode: .common)
             automationTimer = t
         }
@@ -1102,13 +1163,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Drops our reference when the window closes, so its SwiftUI view (and the view's timers,
     /// like the 1 s Accessibility check) are freed instead of firing in the background forever.
     /// Deferred one turn: never release a window from inside its own close.
-    private func releaseOnClose(_ w: NSWindow, clear: @escaping () -> Void) {
+    private func releaseOnClose(_ w: NSWindow, clear: @escaping @MainActor @Sendable () -> Void) {
         final class Box { var token: NSObjectProtocol? }
         let box = Box()
         box.token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
-            if let t = box.token { NotificationCenter.default.removeObserver(t) }
-            box.token = nil
-            DispatchQueue.main.async(execute: clear)
+            MainActor.assumeIsolated {
+                if let t = box.token { NotificationCenter.default.removeObserver(t) }
+                box.token = nil
+                DispatchQueue.main.async { clear() }
+            }
         }
     }
 
