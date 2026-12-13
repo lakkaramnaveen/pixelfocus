@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Code: `AppDelegate` (1,211 lines) is split by concern into ten extension files (commands, timed focus, session, app rules, Deep Focus, video, automation, power, updates, windows). `AppDelegate.swift` keeps the state and the launch wiring. No behaviour change: only members used across files lost `private`. One overload that would have re-resolved silently (`perform` for a shortcut vs. a command) was caught and kept. ARCHITECTURE.md maps the files.
 - **Logs for diagnosing problems.** PixelFocus now writes to the system log (subsystem `com.pixelfocus.app`; Console.app or `log show`). It records launch and quit (including SIGTERM and a restored session after a crash), each command's name, ignored commands (no token, unreadable), display changes, update checks, updates and their failures, and Notification Center not answering. Never per frame, and nothing about what's on screen; only PixelFocus's own values (versions, command names, counts) are shown in clear.
 - **Privacy manifest.** `PrivacyInfo.xcprivacy` declares no tracking and no data collected. It lists the reasons for the APIs Apple asks about: user defaults for its settings (CA92.1); system uptime for timing (35F9.1); the timestamps of files it created itself, its command token and stale update folders (C617.1).
 - Timers that run seconds apart (automation re-checks, the power measurement, window-event retries) now have a tolerance, so macOS can group their wake-ups with others.

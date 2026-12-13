@@ -33,6 +33,24 @@ PixelFocus has a deliberately small surface: **a pure, unit-tested core** that m
 └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+## Where things are
+
+`AppDelegate` is the composition root: it owns the controllers and their state, and wires them together at launch (`AppDelegate.swift`). Its behaviour is split by concern into extensions, one file each:
+
+| File | What it does |
+|---|---|
+| `AppDelegate+Commands.swift` | One entry point for the menu, shortcuts, CLI, URL scheme and App Intents (`handle`, `perform`), and the answers to queries (`status`, `displays`, `doctor`…) |
+| `AppDelegate+TimedFocus.swift` | `on 25`: the timed session, its end and its summary |
+| `AppDelegate+Session.swift` | Saving the focus session and restoring it after a crash or forced quit |
+| `AppDelegate+AppRules.swift` | Per-app rules (light the window, the video, or nothing; own darkness) |
+| `AppDelegate+DeepFocus.swift` | Deep Focus: starting, the remaining time, ending early with confirmation |
+| `AppDelegate+Video.swift` | Video focus: finding the player, following it as it scrolls, rescans and backoff |
+| `AppDelegate+Automation.swift` | Turning on and off by itself (video playing, battery) |
+| `AppDelegate+Power.swift` | Energy measurement, on-screen hints, and reporting shortcuts another app already uses |
+| `AppDelegate+Updates.swift` | Update checks and installs, Accessibility after an update |
+| `AppDelegate+Windows.swift` | Settings, onboarding and other windows |
+| `Log.swift` | Unified logging categories (see the README's troubleshooting note) |
+
 ## Key decisions
 
 | Decision | Why |
