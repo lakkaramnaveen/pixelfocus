@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Tests: `make displays` crops an area on the monitor and one across both displays, through the picker with a real drag (`edge-helper dragline`). Just that area is lit (52 checks). Also checked, with no fault found:
+  - at 70 % darkness, no two black panes overlap, which would show as a darker band (449 samples across 8 switches between displays);
+  - a frozen app in front doesn't slow PixelFocus (status in ≤ 48 ms, no extra CPU);
+  - rearranging, mirroring and re-moding the displays 25 times leaks no windows, and memory levels off (footprint 24–25 MB).
 - Tests: `make scenarios` no longer fails its pin checks when the app in front has no window (Finder showing only the desktop). It pins a window of the frontmost app that has one.
 - **The margin around a window stays on its display.** With "Margin around window" set, a window against the edge between two displays lit a strip of the other display as wide as the margin. Seen: 30 pt of the built-in display beside a window on the monitor. The margin is now kept to the displays the window is on (all around a window that spans both). Unit-tested, and checked on screen with a window at the monitor's edge: the strip went from lit to black.
 - **Less CPU when an app moves its own window.** Window managers, window animations and scripts move a window step by step, and each step brought about three refreshes (each a full window-list read). Measured: 140 refreshes a second for 43 moves, ~40 % of a core. Refreshes for app-reported changes now come at most once a display frame: one that comes sooner is deferred to the next frame, not dropped, so the final position is always drawn. 42 % → 34 % in the same test. The rest is mostly waiting on the window server for the window list. Mouse drags keep their own 120 Hz pace.

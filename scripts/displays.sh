@@ -188,6 +188,19 @@ r=$("$P" $PF all) && ok "pinned on the monitor, focus on the built-in display: o
 "$B" follow >/dev/null; sleep 0.3
 judge "back to following: the focused window on the built-in display lit"
 
+# Crop (drag in the picker, shown on every display): an area on the monitor, and one across both.
+for area in "$((X2 + 272)) 300 $((X2 + 672)) 600" "$((X2 - 228)) 400 $((X2 + 222)) 700"; do
+  read -r cx1 cy1 cx2 cy2 <<<"$area"
+  "$B" crop >/dev/null; sleep 1.2
+  "$H" dragline $cx1 $cy1 $cx2 $cy2; sleep 1.2
+  where=$( (( cx1 < X2 )) && echo "across both displays" || echo "on the monitor")
+  st=$("$B" status)
+  r=$("$P" $cx1 $cy1 $((cx2 - cx1)) $((cy2 - cy1)) all)
+  [[ "$st" == "on (crop)" && $? == 0 && "$(echo "$r" | sed -n 's/^TOTAL //p')" == 0 ]] \
+    && ok "crop $where: just that area lit ($cx1,$cy1 to $cx2,$cy2)" || bad "crop $where ($st): $(echo "$r" | grep -v ': 0 wrong' | tr '\n' ' ')"
+done
+"$B" follow >/dev/null; sleep 0.3
+
 # One display switched off (menu: Black Out Displays; here its command): left as is, the others
 # still blacked out. Then on again. Display 2 is the external one here.
 place $((X1 + 300)) $((Y1 + 200)) 600 400

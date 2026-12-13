@@ -1,6 +1,7 @@
 // Helper for scripts/edge-cases.sh (compiled once per run). Subcommands:
 //   check                   lit area vs. the front app's front window: OK / COVERED / STALE / NOWIN / NOPANES
 //   drag <x> <y> <seconds>  press at (x, y), drag in a half circle at 120 Hz, release, put the pointer back
+//   dragline <x1> <y1> <x2> <y2>  a straight drag, then the pointer back (crop's picker)
 //   click <x> <y> [count]   click (count 2: double-click), put the pointer back
 //   activate <app>...       activate each app in turn; with STORM=<n>: n random switches 40 ms apart, ending on the first
 //   cmdtab                  ⌘Tab with Command really held (reaches even a frozen app)
@@ -93,6 +94,19 @@ case "drag":
         usleep(8333)
     }
     post(.leftMouseUp, CGPoint(x: x, y: y + 200)); usleep(80_000)
+    post(.mouseMoved, home)
+
+case "dragline":   // dragline x1 y1 x2 y2: a straight drag (window-server coordinates), ~0.4 s
+    guard args.count == 5, let x1 = Double(args[1]), let y1 = Double(args[2]),
+          let x2 = Double(args[3]), let y2 = Double(args[4]) else { exit(2) }
+    let home = CGEvent(source: nil)!.location
+    post(.mouseMoved, CGPoint(x: x1, y: y1)); usleep(120_000)
+    post(.leftMouseDown, CGPoint(x: x1, y: y1)); usleep(80_000)
+    for i in 1...48 {
+        let t = Double(i) / 48
+        post(.leftMouseDragged, CGPoint(x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t)); usleep(8333)
+    }
+    post(.leftMouseUp, CGPoint(x: x2, y: y2)); usleep(120_000)
     post(.mouseMoved, home)
 
 case "click":
