@@ -184,6 +184,7 @@ final class PowerMeter: ObservableObject {
             }
           }
         }
+        t.tolerance = 0.1
         RunLoop.main.add(t, forMode: .common)
     }
 }

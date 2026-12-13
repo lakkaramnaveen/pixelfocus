@@ -49,6 +49,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PixelFocus"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp Resources/PrivacyInfo.xcprivacy "$APP/Contents/Resources/PrivacyInfo.xcprivacy"   # privacy manifest
 
 # App Intents metadata (Shortcuts actions, Siri phrases, the Focus filter): macOS only finds them
 # through Contents/Resources/Metadata.appintents, which Xcode normally generates. Here the Swift

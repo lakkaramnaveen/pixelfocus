@@ -62,10 +62,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         signal(SIGTERM, SIG_IGN)
         let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        term.setEventHandler { NSApp.terminate(nil) }
+        term.setEventHandler { Log.app.notice("SIGTERM: quitting"); NSApp.terminate(nil) }
         term.resume()
         terminationSignal = term
         menu = StatusMenu(app: self)
+        Log.app.notice("launched \(appVersion, privacy: .public), \(NSScreen.screens.count) display(s), Accessibility \(VideoLocator.isTrusted ? "allowed" : "not allowed", privacy: .public)")
 
         focus.onStateChange = { [weak self] in self?.stateChanged() }
         // Once launch has settled, out of the way of anything restored at launch.
@@ -155,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             handle(cmd)
         } else if restoreSession() {
             // Back after a crash: the user's blackout matters more than launch options.
+            Log.app.notice("restored the focus session from before (crash or forced quit)")
         } else if !settings.hasOnboarded {
             showOnboarding()
         } else if settings.enableOnLaunch {
@@ -172,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ note: Notification) {
+        Log.app.notice("quitting")
         isTerminating = true
         deepFocus.end()   // restores Wi-Fi; a crash instead is recovered on next launch
         focus.setEnabled(false)
@@ -491,7 +494,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// From the `pixelfocus` command or a second launch, with this launch's token (any other app
     /// can post here too: see `CommandChannel`). Queries are answered on the name it asked for.
     @objc private func remoteCommand(_ n: Notification) {
-        guard CommandChannel.isAuthorized(n), let s = n.object as? String, let cmd = Command(arguments: [s]) else { return }
+        guard CommandChannel.isAuthorized(n) else { Log.commands.error("ignored a command without PixelFocus's token"); return }
+        guard let s = n.object as? String, let cmd = Command(arguments: [s]) else { Log.commands.error("ignored an unreadable command"); return }
+        Log.commands.info("command \(cmd.wireValue.split(separator: ":").first.map(String.init) ?? "", privacy: .public)")
         if let text = queryText(cmd) {
             if let reply = CommandChannel.replyName(n) {
                 DistributedNotificationCenter.default().postNotificationName(reply, object: text, userInfo: nil, deliverImmediately: true)
@@ -1068,6 +1073,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let at = recheckAt {
             let delay = max(0.1, at - ProcessInfo.processInfo.systemUptime)
             let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.evaluateAutomation() } }
+            t.tolerance = min(1, delay * 0.1)   // seconds away: let macOS group the wake-up with others
             RunLoop.main.add(t, forMode: .common)
             automationTimer = t
         }

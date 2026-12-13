@@ -82,6 +82,7 @@ final class Updater {
                 let ok = (response as? HTTPURLResponse)?.statusCode == 200
                 guard ok, let data, let release = ReleaseInfo.parse(data) else {
                     self.state = previous
+                    Log.updates.error("update check failed: \(error?.localizedDescription ?? "unreadable release", privacy: .public)")
                     if userInitiated {
                         self.onMessage?(error == nil ? "Couldn't read the latest release from GitHub"
                                                      : "Couldn't check for updates · are you online?")
@@ -91,6 +92,7 @@ final class Updater {
                 }
                 self.settings.lastUpdateCheck = Date()
                 let outcome = UpdateCheck.outcome(current: appVersion, release: release)
+                Log.updates.info("checked: \(release.tag, privacy: .public) is the latest")
                 switch outcome {
                 case .upToDate:
                     self.state = .idle
@@ -140,12 +142,14 @@ final class Updater {
             DispatchQueue.main.async {
                 switch result.flatMap(Self.swapIn) {
                 case .success:
+                    Log.updates.notice("updated to \(version, privacy: .public), restarting")
                     self.onMessage?("Updated to \(version) · restarting…")
                     // Under the login agent, launchd kills leftover processes of the job when the
                     // app exits, so the app exits non-zero instead and KeepAlive restarts it.
                     if !LoginItem.isRunningUnderAgent { Self.scheduleRelaunch(Bundle.main.bundleURL) }
                     relaunch()
                 case .failure(let e):
+                    Log.updates.error("update failed: \(e.text, privacy: .public)")
                     self.state = .available(release)
                     self.onMessage?("Update failed: \(e.text)")
                 }

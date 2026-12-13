@@ -98,6 +98,7 @@ final class WindowEventWatcher {
                                 self.attach()
                             }
                         }
+                        t.tolerance = 0.1
                         RunLoop.main.add(t, forMode: .common)
                         self.retry = t
                     }

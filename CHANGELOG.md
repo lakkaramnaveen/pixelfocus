@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Logs for diagnosing problems.** PixelFocus now writes to the system log (subsystem `com.pixelfocus.app`; Console.app or `log show`). It records launch and quit (including SIGTERM and a restored session after a crash), each command's name, ignored commands (no token, unreadable), display changes, update checks, updates and their failures, and Notification Center not answering. Never per frame, and nothing about what's on screen; only PixelFocus's own values (versions, command names, counts) are shown in clear.
+- **Privacy manifest.** `PrivacyInfo.xcprivacy` declares no tracking and no data collected. It lists the reasons for the APIs Apple asks about: user defaults for its settings (CA92.1); system uptime for timing (35F9.1); the timestamps of files it created itself, its command token and stale update folders (C617.1).
+- Timers that run seconds apart (automation re-checks, the power measurement, window-event retries) now have a tolerance, so macOS can group their wake-ups with others.
+- Checked, with no fault found:
+  - with 40 documents open (54 windows on screen), following stays correct, at 28 % CPU while a window moves, with status answered in ≤ 19 ms;
+  - launch to black is 0.3–0.4 s;
+  - after 2 minutes idle, switching apps is followed as fast as when busy (31 and 49 ms; no App Nap delay).
 - Tests: `make prefs-fuzz` launches PixelFocus 17 times, each time with one damaged preference: the wrong type, garbage data or an extreme value (darkness 1e30, a margin of -500, unreadable app rules, shortcuts, stats or session). It must start and turn on every time; all 17 pass. A garbage saved session starts off, the safe default. Also checked, with no fault found:
   - the global shortcuts: ⌃⌥⌘B on/off, ⌃⌥⌘P pin/unpin, and 20 rapid toggles end in the right state;
   - updates: only HTTPS downloads from github.com; the download must be PixelFocus at the release's version with an intact signature, and Developer ID builds also require the same team.

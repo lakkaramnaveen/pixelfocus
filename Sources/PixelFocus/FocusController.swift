@@ -177,6 +177,7 @@ final class FocusController {
         on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplaysAsleep(true) }
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
         on(nc, NSApplication.didChangeScreenParametersNotification) { [weak self] in
+            Log.displays.notice("displays changed: \(NSScreen.screens.count) now")
             self?.mask.reset()
             self?.dock.remove()   // strips sit on screen edges; reinstalled for the new layout
             self?.dropOffscreenCrops()

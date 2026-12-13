@@ -133,7 +133,7 @@ Everything runs in user space. It never touches firmware, and quitting puts ever
 
 **How much did it save?** `pixelfocus savings` shows today, the last 7 days, this year and all time.
 
-**Something off?** `pixelfocus doctor` checks signing, Accessibility, the login agent, shortcuts and updates, and says how to fix what it finds.
+**Something off?** `pixelfocus doctor` checks signing, Accessibility, the login agent, shortcuts and updates, and says how to fix what it finds. To see what happened, PixelFocus logs launches, commands, display changes, updates and anything not answering to the system log, never what's on screen: `log show --last 1h --predicate 'subsystem == "com.pixelfocus.app"'` (or Console.app, filtered on `com.pixelfocus.app`).
 
 **Updates itself.** *Check for Updates…* in the menu (or `pixelfocus update`) installs the latest release in place and restarts; it also checks about once a day (Settings → General).
 

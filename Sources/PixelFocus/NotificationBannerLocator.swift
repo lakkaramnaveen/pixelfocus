@@ -69,6 +69,7 @@ enum NotificationBannerLocator {
                 cache = (overlay.pid, now, located)
             } else {
                 let tries = (stalled?.tries ?? 0) + 1
+                Log.focus.error("Notification Center not answering (try \(tries)): banners kept where last seen")
                 stalled = (ProcessInfo.processInfo.systemUptime + min(0.5 * pow(2, Double(tries - 1)), 4), tries)
                 if cache?.pid != overlay.pid { cache = (overlay.pid, now, []) }
             }
