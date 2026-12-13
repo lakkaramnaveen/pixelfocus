@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Tests: `make prefs-fuzz` launches PixelFocus 17 times, each time with one damaged preference: the wrong type, garbage data or an extreme value (darkness 1e30, a margin of -500, unreadable app rules, shortcuts, stats or session). It must start and turn on every time; all 17 pass. A garbage saved session starts off, the safe default. Also checked, with no fault found:
+  - the global shortcuts: ⌃⌥⌘B on/off, ⌃⌥⌘P pin/unpin, and 20 rapid toggles end in the right state;
+  - updates: only HTTPS downloads from github.com; the download must be PixelFocus at the release's version with an intact signature, and Developer ID builds also require the same team.
 - **Darkness takes plain numbers only.** `pixelfocus darkness 0x50` (or a link with `value=0x50`) set the darkness to 80 %: Swift's number parsing reads hexadecimal, exponents (`8e1`) and more. A typo like that now gets the usage hint instead of quietly changing the setting. The same goes for an app's darkness in `pixelfocus app …`. Unit-tested, with a check in `make scenarios`. Fuzzed with no crash and the right answers: 36 commands at once; huge, negative, `nan`/`inf` and unicode arguments; 16 malformed links (5,000-character names, encoded slashes, emoji).
 - Checked with the monitor really unplugged: PixelFocus keeps running and lists one display, the Dock's reveal strip moves to the built-in display, and the saved choice for the monitor is kept for when it's back. All suites pass on the built-in display alone.
 - Tests: `make displays` crops an area on the monitor and one across both displays, through the picker with a real drag (`edge-helper dragline`). Just that area is lit (52 checks). Also checked, with no fault found:

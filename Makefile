@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help setup test concurrency sanitize displays build universal run smoke scenarios edge notifications popups memory latency spaces overview windows energy install uninstall icon clean soak
+.PHONY: help setup test concurrency sanitize displays build universal run smoke scenarios edge notifications popups memory latency spaces overview windows energy install uninstall icon clean soak prefs-fuzz
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36mmake %-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -59,6 +59,9 @@ spaces: build ## Full screen, switching Spaces (⌃← / ⌃→), native tabs (~
 
 displays: build ## Two or more displays: the window lit on each, straddling, corners, built-in only (~40 s)
 	scripts/displays.sh
+
+prefs-fuzz: build ## Launch with each preference damaged (wrong type, garbage, extremes): must start and turn on (~1 min)
+	scripts/prefs-fuzz.sh
 
 overview: build ## Mission Control, App Exposé, Show Desktop: the black steps aside and comes back (~30 s)
 	scripts/overview.sh
