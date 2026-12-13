@@ -40,6 +40,7 @@ let helpText: String = {
       savings             energy saved: now, today, last 7 days, this year, all time
       stats               focus time: today, streak, last 7 and 30 days
       doctor              check setup: signing, Accessibility, login, shortcuts, updates
+      log [minutes]       what PixelFocus logged lately (default 60 min; never screen contents)
       status              print "on (follow|pin|crop|video)", "off" or "not running"
       settings            open Settings
       quit                quit the app
@@ -95,6 +96,18 @@ if let first = args.first {
         printHelp(); exit(0)
     } else if ["-v", "--version", "version"].contains(first) {
         print(appVersion); exit(0)
+    } else if first == "log" {
+        // Its own log only (see Log.swift), for a bug report. Not a `Command`: links can't ask.
+        let minutes = args.count > 1 ? Int(args[1]) : 60
+        guard let minutes, (1...10_080).contains(minutes), args.count <= 2 else {
+            print("Usage: pixelfocus log [minutes]   (1 to 10080, default 60)"); exit(2)
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+        p.arguments = ["show", "--last", "\(minutes)m", "--style", "compact", "--info",
+                       "--predicate", "subsystem == \"\(Log.subsystem)\""]
+        do { try p.run(); p.waitUntilExit() } catch { print("Couldn't run /usr/bin/log: \(error.localizedDescription)"); exit(1) }
+        exit(p.terminationStatus)
     } else if !first.hasPrefix("-") {
         // CLI mode.
         guard let cmd = Command(arguments: args) else {

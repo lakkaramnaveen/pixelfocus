@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **`pixelfocus log [minutes]`** prints what PixelFocus logged lately (the last hour by default, up to a week), ready to paste into a bug report. It reads only PixelFocus's own log, and only from the command line: links can't ask for it. The smoke test checks that a launch shows up in it.
+- Checked, with no fault found:
+  - each Settings switch turned off and on again through Accessibility (12 of them; Open at Login left alone): every one changes and changes back, with no restart;
+  - the menu-bar menu read through Accessibility: complete, and with one display, no Black Out Displays submenu.
 - Code: `AppDelegate` (1,211 lines) is split by concern into ten extension files (commands, timed focus, session, app rules, Deep Focus, video, automation, power, updates, windows). `AppDelegate.swift` keeps the state and the launch wiring. No behaviour change: only members used across files lost `private`. One overload that would have re-resolved silently (`perform` for a shortcut vs. a command) was caught and kept. ARCHITECTURE.md maps the files.
 - **Logs for diagnosing problems.** PixelFocus now writes to the system log (subsystem `com.pixelfocus.app`; Console.app or `log show`). It records launch and quit (including SIGTERM and a restored session after a crash), each command's name, ignored commands (no token, unreadable), display changes, update checks, updates and their failures, and Notification Center not answering. Never per frame, and nothing about what's on screen; only PixelFocus's own values (versions, command names, counts) are shown in clear.
 - **Privacy manifest.** `PrivacyInfo.xcprivacy` declares no tracking and no data collected. It lists the reasons for the APIs Apple asks about: user defaults for its settings (CA92.1); system uptime for timing (35F9.1); the timestamps of files it created itself, its command token and stale update folders (C617.1).

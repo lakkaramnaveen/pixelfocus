@@ -72,6 +72,9 @@ check "launch + on"        "on (follow)"    "$("$BIN" status)"
 # The panes are only pictures: assistive apps (VoiceOver) must not list them as windows.
 AXW=$(osascript -e "tell application \"System Events\" to count windows of (first process whose unix id is $(pgrep -x PixelFocus | head -1))" 2>/dev/null)
 check "panes hidden from Accessibility" "0" "${AXW:-?}"
+# Its log: what the launch above wrote is there (only its own subsystem is read).
+LOGTEXT=$("$BIN" log 5 2>/dev/null)   # whole, then searched: grep -q would cut the pipe short (pipefail)
+[[ "$LOGTEXT" == *"launched"* ]] && check "log shows the launch" ok ok || check "log shows the launch" "a 'launched' line" "none"
 
 "$BIN" pin >/dev/null; wait_for "on (pin)" 10
 S=$("$BIN" status)
