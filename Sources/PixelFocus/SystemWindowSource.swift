@@ -146,14 +146,26 @@ struct SystemWindowSource: WindowSource {
         return focusRetry
     }
 
+    /// How long an app may take to answer (per request). Apps answer in well under 5 ms; one
+    /// that takes longer is busy (redrawing a window sliding back after Show Desktop: up to
+    /// 0.3 s a request, measured), and its last-known window is used instead (`lastFocused`).
+    static let axTimeout: Float = 0.05
+
     private static func axFocusedWindowFrame(_ pid: Int32) -> CGRect? {
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.1)   // a hung app must not stall the refresh
+        AXUIElementSetMessagingTimeout(app, axTimeout)   // a hung app must not stall the refresh
         var window: CFTypeRef?, pos: CFTypeRef?, size: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
               let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
         let w = window as! AXUIElement
-        AXUIElementSetMessagingTimeout(w, 0.1)   // per element: the app's limit doesn't carry over
+        AXUIElementSetMessagingTimeout(w, axTimeout)   // per element: the app's limit doesn't carry over
+        // The frame in one request ("AXFrame", what window managers read), not two.
+        var frame: CFTypeRef?, rect = CGRect.zero
+        let fr = AXUIElementCopyAttributeValue(w, "AXFrame" as CFString, &frame)
+        if fr == .success, let frame, CFGetTypeID(frame) == AXValueGetTypeID(), AXValueGetValue(frame as! AXValue, .cgRect, &rect) {
+            return Geometry.cgToAppKit(rect, primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
+        }
+        if fr == .cannotComplete { return nil }   // busy: asking again for the parts would wait again
         var p = CGPoint.zero, s = CGSize.zero
         guard AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &pos) == .success,
               AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &size) == .success,

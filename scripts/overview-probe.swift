@@ -7,7 +7,7 @@
 //   stayed    1 if it stayed out of the way while the overview was up
 //   back_ms   after the overview closed, when the black was back (a pane above 90 %)
 //   ok        1 if, then (within 1.5 s), the front window's centre is lit and a far point is black
-//   right_ms  how long after the black was back that was so
+//   right_ms  how long after the black was back and TextEdit in front that was so
 import AppKit
 
 let mode = CommandLine.arguments.count > 1 ? [CommandLine.arguments[1]] : []
@@ -83,9 +83,24 @@ func focusedRight() -> (Bool, [String: Any]?, [CGRect]) {
     if let f = front.map(rect), black.contains(where: { $0.contains(CGPoint(x: f.midX, y: f.midY)) }) { ok = false }
     return (ok, front, black)
 }
-let tBack = ms()
+// Show Desktop is ended by bringing Finder forward, then TextEdit (osascript: 0.2 s, sometimes
+// up to ~1 s, later). Until TextEdit is in front, Finder is, with no window: nothing of
+// TextEdit's is meant to be lit. So "right" is timed from when TextEdit is in front (the run
+// loop turns, so this process hears of the switch).
+func textEditInFront() -> Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" }
+let tWait = ms()
+while !textEditInFront(), ms() - tWait < 3000 { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+let tBack = max(ms(), 0)
 var (good, front, black) = focusedRight()
-while !good, ms() - tBack < 1500 { usleep(10_000); (good, front, black) = focusedRight() }
+var lastWhy = ""
+while !good, ms() - tBack < 1500 {
+    if ProcessInfo.processInfo.environment["DEBUG"] != nil {
+        let farBlack = black.contains { $0.contains(far) }
+        let why = "far point \(farBlack ? "black" : "LIT"), front \(front.map { rect($0) } ?? .null), panes \(black.filter { $0.width > 20 }.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" })"
+        if why != lastWhy { FileHandle.standardError.write("  \(ms() - tBack) ms after back: \(why)\n".data(using: .utf8)!); lastWhy = why }
+    }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.01)); (good, front, black) = focusedRight()
+}
 let ok = good ? 1 : 0
 let rightMs = good ? ms() - tBack : -1
 if ProcessInfo.processInfo.environment["DEBUG"] != nil {

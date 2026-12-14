@@ -61,13 +61,61 @@ final class FocusController {
     /// (Each look is a window-list query and a resolve: well under 1 ms.)
     static let activationSettleDelays: [TimeInterval] = stride(from: 0.025, through: 0.5, by: 0.025).map { $0 }
     private var activationGeneration = 0
-    /// After an overview closes; its windows take up to ~1.4 s to land (measured: Show Desktop
-    /// ended by bringing an app forward).
+    /// After the Dock announces an overview opening or closing: looks until its window shows (or
+    /// is gone), up to ~1.4 s (measured: Show Desktop ended by bringing an app forward).
     static let overviewSettleDelays: [TimeInterval] = [0.05, 0.12, 0.25, 0.4, 0.6, 0.8, 1.05, 1.5]
     static let overviewGoneAfter: TimeInterval = 0.03
     static let overviewCheckInterval: TimeInterval = 0.1
     private var overviewTimer: Timer?
+    /// While the black is aside for an overview, PixelFocus has no window on screen, and App Nap
+    /// slowed its timers: the 0.1 s checks stopped for over a second, and the black came back up
+    /// to 1.7 s after Show Desktop closed (measured, two displays). Held only meanwhile.
+    private var overviewActivity: NSObjectProtocol?
+    private func setOverviewAwake(_ awake: Bool) {
+        if awake, overviewActivity == nil {
+            overviewActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "Bringing the black back as soon as Mission Control or Show Desktop closes")
+        } else if !awake, let a = overviewActivity {
+            ProcessInfo.processInfo.endActivity(a)
+            overviewActivity = nil
+        }
+    }
     private var returningFromOverview = false
+    /// After an overview closes, your windows slide back into place (from off screen, for Show
+    /// Desktop), moved by the window server: no event comes when they land. Fixed looks (up to
+    /// 1.5 s) missed landings in between; on two displays the slide is longer (measured: the
+    /// light on the right window 1.3 s after the black came back). Followed at 30 Hz instead,
+    /// until the lit area has kept still for `overviewStillFor` (or `overviewFollowLimit`).
+    private var overviewReturnTimer: Timer?
+    static let overviewFollowInterval: TimeInterval = 1.0 / 30
+    static let overviewStillFor: TimeInterval = 0.25
+    static let overviewFollowMin: TimeInterval = 1.5
+    static let overviewFollowLimit: TimeInterval = 2.5
+
+    private func followOverviewReturn() {
+        overviewReturnTimer?.invalidate()
+        let start = now
+        var lastHoles = holes, stillSince = now
+        let t = Timer(timeInterval: Self.overviewFollowInterval, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, self.isActive, !self.overviewHidden else { timer.invalidate(); return }
+                SystemWindowSource.invalidateSnapshot()
+                self.refresh()
+                if self.holes != lastHoles { lastHoles = self.holes; stillSince = self.now }
+                // At least as long as the fixed looks went (`overviewFollowMin`): the slide can start
+                // a while after the overview is gone (Show Desktop: when an app comes forward).
+                if (self.now - start >= Self.overviewFollowMin && self.now - stillSince >= Self.overviewStillFor)
+                    || self.now - start >= Self.overviewFollowLimit {
+                    timer.invalidate()
+                    if self.overviewReturnTimer === timer { self.overviewReturnTimer = nil }
+                }
+            }
+        }
+        t.tolerance = 0.005
+        RunLoop.main.add(t, forMode: .common)
+        overviewReturnTimer = t
+    }
     private var dockEventGeneration = 0
     private var overviewGoneSince: TimeInterval?
     /// The Dock's area while the pointer is on it (lit on top of the mode's own areas).
@@ -226,8 +274,10 @@ final class FocusController {
             notificationEvents.stop()
             dockEvents.stop()
             overviewHidden = false
+            setOverviewAwake(false)
             overviewGoneSince = nil
             overviewTimer?.invalidate(); overviewTimer = nil
+            overviewReturnTimer?.invalidate(); overviewReturnTimer = nil
             dock.remove()
             if animates { mask.fadeOut() } else { mask.hide() }
             mode = .follow
@@ -401,6 +451,14 @@ final class FocusController {
     private func refresh() {
         guard isActive else { return }
         lastRefreshAt = now
+        // Aside for an overview that's still up: nothing to light, so nothing to work out. Deciding
+        // asks the front app over Accessibility, and at the end of Show Desktop it's busy (measured:
+        // 604 ms), which held up noticing the overview had closed.
+        if overviewHidden, source.systemOverviewShown, stepsAsideForOverview() {
+            overviewGoneSince = nil
+            needsApply = true
+            return
+        }
         defer {
             // The front app couldn't say which window is focused (busy, just relaunched): ask again
             // shortly, as no event may come.
@@ -415,7 +473,11 @@ final class FocusController {
                                     allowsPictureInPicture: allowsPictureInPicture)
         if settings.padding > 0 { resolver.displays = NSScreen.screens.map(\.frame) }
         // `previous` is the mode's own area: a picture-in-picture window must never become it.
+        let resolveStart = now
         let result = resolver.resolve(mode: mode, source: source, previous: modeHole)
+        if now - resolveStart > 0.05 {   // talks to the front app: one that's busy shows here
+            Log.focus.notice("slow refresh: \(Int((self.now - resolveStart) * 1000)) ms deciding what to light (\(FrontApp.current?.localizedName ?? "?", privacy: .public) in front)")
+        }
         modeHole = result.hole
         // Notification Center was restarted: its first banner was found by polling; watch the new one.
         if let p = NotificationBannerLocator.lastOverlayPID, p != notificationEvents.pid {
@@ -452,7 +514,9 @@ final class FocusController {
             overviewGoneSince = nil
         }
         if overview != overviewHidden {
+            Log.focus.debug("overview \(overview ? "up: black aside" : "gone: black back", privacy: .public)")
             overviewHidden = overview
+            setOverviewAwake(overview)
             if overview {
                 mask.hide()   // at once: the overview animates in itself, over where the black was
                 appliedRects = []
@@ -473,15 +537,7 @@ final class FocusController {
             } else {
                 overviewTimer?.invalidate(); overviewTimer = nil
                 returningFromOverview = true   // no fade back in: the overview's own closing animation is the transition
-                // Your windows slide back into place (from off screen, for Show Desktop), moved by
-                // the window server, so no event comes when they land: look again as they do.
-                for d in Self.overviewSettleDelays {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
-                        guard let self, self.isActive, !self.overviewHidden else { return }
-                        SystemWindowSource.invalidateSnapshot()
-                        self.refresh()
-                    }
-                }
+                followOverviewReturn()
             }
             syncDock()
         }
