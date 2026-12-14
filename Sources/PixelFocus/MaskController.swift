@@ -1,6 +1,12 @@
 import AppKit
 import PixelFocusCore
 
+/// The colour the black is drawn in: white while Invert Colours is on (Accessibility → Display,
+/// Smart or Classic), so it shows as black. Drawn black, inverted, it was bright white.
+enum MaskInk {
+    static var color: NSColor { NSWorkspace.shared.accessibilityDisplayShouldInvertColors ? .white : .black }
+}
+
 /// One black, borderless, non-activating panel. A few of these tile around the visible area,
 /// so that area is a real gap: clicks, scrolling and hover reach the app underneath without
 /// any hit-testing tricks.
@@ -11,7 +17,7 @@ final class MaskPane: NSPanel {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
-        backgroundColor = .black
+        backgroundColor = MaskInk.color
         hasShadow = false
         self.level = level
         // On every Space, including full-screen ones; ignored by Cmd-` cycling and Exposé.
@@ -88,13 +94,20 @@ private final class CornerView: NSView {
         let path = NSBezierPath(rect: bounds)
         path.appendOval(in: NSRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
         path.windingRule = .evenOdd
-        NSColor.black.setFill()
+        MaskInk.color.setFill()
         path.fill()
     }
 }
 
 /// Owns a reusable pool of panes and lays them out from `MaskLayout` rects.
 final class MaskController {
+    /// Invert Colours turned on or off: repaint every pane, shown or pooled, in the new ink.
+    func inkChanged() {
+        let ink = MaskInk.color
+        for p in pool + underDockPool { p.backgroundColor = ink }
+        for c in cornerPool { c.contentView?.needsDisplay = true }
+    }
+
     private var pool: [MaskPane] = []
     private var cornerPool: [CornerPane] = []
     /// Black under the revealed Dock (see `DockReveal.underDock`). Click-through, so the Dock's
