@@ -116,3 +116,24 @@ final class DisplayChoiceTests: XCTestCase {
         XCTAssertNotNil(Command(arguments: ["app", "com.x", "window", "80"]))
     }
 }
+
+final class MenuBarHeightTests: XCTestCase {
+    func testReportedHeightWins() {
+        XCTAssertEqual(ScreenInfo.menuBarHeight(reported: 33, whenHidden: 24, hasMenuBar: true), 33)
+        XCTAssertEqual(ScreenInfo.menuBarHeight(reported: 24, whenHidden: 37, hasMenuBar: false), 24)
+    }
+
+    func testAutoHiddenMenuBarKeepsItsUsualHeight() {
+        // Pointing at the top drops it down there: "Keep menu bar visible" must keep that strip.
+        XCTAssertEqual(ScreenInfo.menuBarHeight(reported: 0, whenHidden: 32, hasMenuBar: true), 32)
+        let s = ScreenInfo(frame: CGRect(x: 0, y: 0, width: 1000, height: 800),
+                           menuBarHeight: ScreenInfo.menuBarHeight(reported: 0, whenHidden: 24, hasMenuBar: true))
+        let rects = MaskLayout.rects(screens: [s], holes: [], keepMenuBar: true)
+        XCTAssertFalse(rects.contains { $0.intersects(CGRect(x: 0, y: 776, width: 1000, height: 24)) }, "the strip stays clear")
+    }
+
+    func testNoMenuBarNoStrip() {
+        // "Displays have separate Spaces" off: a second display has no menu bar to keep.
+        XCTAssertEqual(ScreenInfo.menuBarHeight(reported: 0, whenHidden: 24, hasMenuBar: false), 0)
+    }
+}

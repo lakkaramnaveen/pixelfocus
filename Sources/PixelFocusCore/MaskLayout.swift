@@ -3,7 +3,8 @@ import CoreGraphics
 /// The parts of a display that matter for layout.
 public struct ScreenInfo: Equatable, Sendable {
     public var frame: CGRect
-    /// Height of the menu bar strip at the top (0 when it auto-hides).
+    /// Height of the menu bar strip at the top (its usual height when it auto-hides: see
+    /// `menuBarHeight(reported:whenHidden:hasMenuBar:)`; 0 on a display without one).
     public var menuBarHeight: CGFloat
     /// The laptop's own panel (the only one whose backlight runs on the battery).
     public var isBuiltIn: Bool
@@ -16,6 +17,15 @@ public struct ScreenInfo: Equatable, Sendable {
     public init(frame: CGRect, menuBarHeight: CGFloat, isBuiltIn: Bool = false, id: String = "", name: String = "") {
         self.frame = frame; self.menuBarHeight = max(0, menuBarHeight); self.isBuiltIn = isBuiltIn
         self.id = id; self.name = name
+    }
+
+    /// The menu bar strip to keep: what the display reports (`frame` top minus `visibleFrame` top),
+    /// or, when that's 0 because the menu bar auto-hides, its usual height. It drops down over
+    /// the top when you point there; at window level 24, under the black (26), it came down black
+    /// with "Keep menu bar visible" on. A display with no menu bar at all ("Displays have separate
+    /// Spaces" off, any but the main one) keeps none.
+    public static func menuBarHeight(reported: CGFloat, whenHidden: CGFloat, hasMenuBar: Bool) -> CGFloat {
+        reported > 0 ? reported : hasMenuBar ? max(0, whenHidden) : 0
     }
 
     /// The displays to black out. With "built-in display only", external monitors stay normal

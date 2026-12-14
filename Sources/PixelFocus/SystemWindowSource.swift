@@ -182,11 +182,21 @@ struct SystemWindowSource: WindowSource {
 
 extension ScreenInfo {
     /// Current displays. The menu bar height is derived from `visibleFrame` (the Dock is never
-    /// at the top, so the top inset is purely the menu bar, and 0 when it auto-hides).
+    /// at the top, so the top inset is purely the menu bar, and 0 when it auto-hides: then its
+    /// usual height, the notch's on a MacBook with one).
     static var current: [ScreenInfo] {
-        NSScreen.screens.map {
-            ScreenInfo(frame: $0.frame, menuBarHeight: $0.frame.maxY - $0.visibleFrame.maxY, isBuiltIn: $0.isBuiltIn,
-                       id: $0.displayUUID ?? "", name: $0.localizedName)
+        let separate = NSScreen.screensHaveSeparateSpaces
+        // Only for the "Automatically hide and show the menu bar" setting (the global
+        // `_HIHideMenuBar`): a full-screen Space reports 0 too, and hides it on purpose.
+        let autoHides = UserDefaults.standard.bool(forKey: "_HIHideMenuBar")
+        return NSScreen.screens.enumerated().map { i, s in
+            // 24 pt since macOS 11 (`NSStatusBar.system.thickness` says 22: its items'); with a
+            // notch the notch's height, which macOS keeps as the menu bar's even when it hides.
+            let usual = autoHides ? max(24, NSStatusBar.system.thickness, s.safeAreaInsets.top) : 0
+            let bar = ScreenInfo.menuBarHeight(reported: s.frame.maxY - s.visibleFrame.maxY, whenHidden: usual,
+                                               hasMenuBar: separate || i == 0)   // [0] holds the menu bar
+            return ScreenInfo(frame: s.frame, menuBarHeight: bar, isBuiltIn: s.isBuiltIn,
+                              id: s.displayUUID ?? "", name: s.localizedName)
         }
     }
 }
