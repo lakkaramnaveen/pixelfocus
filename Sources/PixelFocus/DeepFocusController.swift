@@ -112,6 +112,10 @@ final class DeepFocusController {
         tokens.append(nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         })
+        // The clock set forward past the end: end now, not at the next 5 s tick.
+        tokens.append(NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        })
         hideDisallowedApps()
         returnToAllowedApp()
 
@@ -124,7 +128,9 @@ final class DeepFocusController {
     }
 
     private func stopEnforcing() {
-        tokens.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        // From both centres (the clock-change one is on the default centre; removing a token a
+        // centre doesn't hold does nothing).
+        tokens.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0); NotificationCenter.default.removeObserver($0) }
         tokens = []
         timer?.invalidate(); timer = nil
     }

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Timed sessions follow clock changes.** Their end is a time of day, but the timer counts time while the Mac is awake. If the clock was set forward past the end (by hand, or corrected by the network), the session ran on until its original length had passed. Timed focus and Deep Focus now recheck when the clock changes, as they already did on wake. Deep Focus also removes that observer when it ends.
 - **Less CPU while typing.** Holding Shift, or using Caps Lock, no longer makes PixelFocus check the screen more often; only ⌘, ⌥, ⌃ and Globe still do. That faster checking exists so a panel opened by a shortcut (a launcher, the emoji picker) is lit at once, and Shift alone never opens one. For 90 capital letters, PixelFocus uses 15 cs of CPU instead of 33. A panel opened by a shortcut is still lit 54 ms after it appears. The rule lives in core (`PollingPolicy.mayOpenPanel`), with tests.
 - **`pixelfocus log [minutes]`** prints what PixelFocus logged lately (the last hour by default, up to a week), ready to paste into a bug report. It reads only PixelFocus's own log, and only from the command line: links can't ask for it. The smoke test checks that a launch shows up in it.
 - Tests: `make edge` hides the front app (⌘H) three times. The app that comes forward is lit within 0.3 s, and so is the hidden one once it's shown again (49 checks).

@@ -145,6 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Timers don't count time asleep; a timed session must end on wake if it ran out meanwhile.
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(checkFocusTimer), name: NSWorkspace.didWakeNotification, object: nil)
+        // Nor clock changes (set by hand, or corrected by the network after a wake): the end is a
+        // time of day, so recheck it, or a session the clock skipped past ran on.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(checkFocusTimer), name: .NSSystemClockDidChange, object: nil)
 
         power.onChange = { [weak self] _ in
             self?.updateMediaPolling()
