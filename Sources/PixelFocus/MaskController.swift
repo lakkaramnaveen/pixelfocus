@@ -4,7 +4,23 @@ import PixelFocusCore
 /// The colour the black is drawn in: white while Invert Colours is on (Accessibility → Display,
 /// Smart or Classic), so it shows as black. Drawn black, inverted, it was bright white.
 enum MaskInk {
-    static var color: NSColor { NSWorkspace.shared.accessibilityDisplayShouldInvertColors ? .white : .black }
+    static var color: NSColor { inverted ? .white : .black }
+
+    /// Smart Invert sets `accessibilityDisplayShouldInvertColors`. Classic Invert doesn't (it
+    /// reports false, meaning apps shouldn't adjust: everything is inverted anyway), so it's
+    /// read from the Accessibility settings themselves.
+    static var inverted: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldInvertColors || classicInvert
+    }
+
+    static var classicInvert: Bool {
+        let domain = "com.apple.universalaccess" as CFString
+        CFPreferencesAppSynchronize(domain)   // changed by System Settings a moment ago
+        func on(_ key: String) -> Bool {
+            (CFPreferencesCopyAppValue(key as CFString, domain) as? NSNumber)?.boolValue ?? false
+        }
+        return on("whiteOnBlack") && on("classicInvertColor")
+    }
 }
 
 /// One black, borderless, non-activating panel. A few of these tile around the visible area,

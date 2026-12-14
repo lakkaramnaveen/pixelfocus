@@ -176,8 +176,10 @@ final class FocusController {
         on(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.invalidate() }
         // Invert Colours: the black is drawn white while it's on (see `MaskInk`).
         on(ws, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification) { [weak self] in
-            Log.focus.notice("display options changed: invert colours \(NSWorkspace.shared.accessibilityDisplayShouldInvertColors)")
+            Log.focus.notice("display options changed: smart invert \(NSWorkspace.shared.accessibilityDisplayShouldInvertColors), classic invert \(MaskInk.classicInvert)")
             self?.mask.inkChanged()
+            // Classic Invert is read from the settings, which may be saved a moment after this.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.mask.inkChanged() }
         }
         on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplaysAsleep(true) }
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
