@@ -182,7 +182,18 @@ echo "14. PixelFocus killed mid-drag"
 doc; ("$H" drag $TITLE_X $TITLE_Y 2 &); sleep 0.5; kill -9 "$PID"; wait; sleep 1
 start_app; lit "relaunched, lit again"; alive "relaunched"
 
-echo "15. Twelve windows added (Add Current Window): every one lit, the black tiled around them"
+echo "15. Front app hidden (⌘H): the app that comes forward is lit; shown again, it's lit"
+"$B" follow >/dev/null
+for i in 1 2 3; do
+  doc; sleep 0.3
+  # Only TextEdit (never "Hide Others": that would hide your apps).
+  osascript -e 'tell application "System Events" to set visible of process "TextEdit" to false' >/dev/null
+  lit "hidden ($i): the next app in front is lit" 0.3 nowin-ok
+  doc; lit "shown again ($i)" 0.3
+done
+alive "after hiding and showing"
+
+echo "16. Twelve windows added (Add Current Window): every one lit, the black tiled around them"
 for _ in $(seq 1 12); do osascript -e 'tell application "TextEdit" to make new document' >/dev/null; done
 osascript -e 'tell application "TextEdit" to activate' >/dev/null; sleep 1.5
 osascript >/dev/null <<'OSA'

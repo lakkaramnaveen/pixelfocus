@@ -2,6 +2,8 @@
 
 ## Unreleased
 - **`pixelfocus log [minutes]`** prints what PixelFocus logged lately (the last hour by default, up to a week), ready to paste into a bug report. It reads only PixelFocus's own log, and only from the command line: links can't ask for it. The smoke test checks that a launch shows up in it.
+- Tests: `make edge` hides the front app (⌘H) three times. The app that comes forward is lit within 0.3 s, and so is the hidden one once it's shown again (49 checks).
+- Checked, with no fault found: Quick Look's preview panel is lit. Right-click menus open above the black, because macOS draws menus higher than any window.
 - Tests: `make edge` adds twelve windows with Add Current Window. All twelve must be lit, with the black tiled around them in panes that never overlap (51 panes; 42 checks). Moving one of 13 lit windows costs 38 % CPU, against 28 % for one.
 - Checked, with no fault found:
   - Thread Sanitizer after the AppDelegate split and the logging: no data races. The failing checks are only its slowness: status answers in ~2.1 s from the instrumented command-line tool, and a relaunch was still under way. Address Sanitizer: no memory errors, every check passes;
