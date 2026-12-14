@@ -58,6 +58,7 @@ defaults write com.pixelfocus.app hasOnboarded -bool true
 defaults write com.pixelfocus.app showHints -bool false
 defaults write com.pixelfocus.app autoVideo -string off
 ("$B" >/dev/null 2>&1 &); sleep 2
+textedit_fresh   # no restored documents beside the test's (scripts/tool.sh)
 osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' >/dev/null
 sleep 1
 osascript -e 'tell application "System Events" to tell process "TextEdit"' \

@@ -95,6 +95,7 @@ end tell' -e 'delay 0.4' -e 'tell application "System Events" to tell process "T
 TITLE_X=700; TITLE_Y=212   # on the document's title bar at {400, 200}
 
 echo "PixelFocus edge cases ($APP)"
+textedit_fresh   # no restored documents beside the test's (scripts/tool.sh)
 
 echo "1. Front app force-killed"
 doc; start_app; lit "document lit"

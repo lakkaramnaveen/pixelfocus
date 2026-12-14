@@ -62,3 +62,24 @@ final class PopupTests: XCTestCase {
         XCTAssertFalse(r.holes.contains { $0.rect == terminal.frame })   // other apps stay dark
     }
 }
+
+final class SiblingWindowTests: XCTestCase {
+    // Measured after mirroring (one display left): the test's document over another that macOS
+    // moved and resized onto this display.
+    let front = WindowInfo(id: 1, pid: 7, frame: CGRect(x: 300, y: 480, width: 600, height: 400))
+    let behind = WindowInfo(id: 2, pid: 7, frame: CGRect(x: 242, y: 469, width: 603, height: 505))
+
+    func testANearlySameSizedDocumentIsNotAPopup() {
+        XCTAssertFalse(WindowSelector.isContainedPopup(front, of: behind))
+        let main = WindowSelector.mainWindow(of: 7, in: [front, behind], focused: { _ in self.front.frame })
+        XCTAssertEqual(main?.frame, front.frame, "only the front document lit, not both")
+    }
+
+    func testRealPopupsStillAre() {
+        let page = WindowInfo(id: 2, pid: 7, frame: CGRect(x: 0, y: 0, width: 1400, height: 900))
+        let signIn = WindowInfo(id: 1, pid: 7, frame: CGRect(x: 450, y: 150, width: 500, height: 600))
+        let suggestions = WindowInfo(id: 3, pid: 7, frame: CGRect(x: 100, y: 500, width: 1300, height: 320))
+        let sheet = WindowInfo(id: 4, pid: 7, frame: CGRect(x: 250, y: 400, width: 900, height: 480))
+        for p in [signIn, suggestions, sheet] { XCTAssertTrue(WindowSelector.isContainedPopup(p, of: page), "\(p.frame)") }
+    }
+}

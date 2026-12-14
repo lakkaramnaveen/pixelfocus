@@ -61,6 +61,7 @@ defaults write com.pixelfocus.app autoVideo -string off
 # Up and answering ("not running" also exits 0, so check what it says).
 for _ in $(seq 1 50); do case "$("$B" status 2>/dev/null)" in on*|off*) break;; esac; sleep 0.1; done
 "$B" on >/dev/null; "$B" follow >/dev/null
+textedit_fresh   # no restored documents beside the test's (scripts/tool.sh)
 osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' >/dev/null
 sleep 1
 osascript -e 'tell application "System Events" to tell process "TextEdit" to set position of (first window whose subrole is "AXStandardWindow") to {500, 250}' \

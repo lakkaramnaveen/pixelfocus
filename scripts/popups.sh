@@ -65,6 +65,7 @@ for _ in $(seq 1 50); do case "$("$B" status 2>/dev/null)" in on*|off*) break;; 
 # TextEdit can open its Open panel at launch: dismiss it (as the spaces test does), so the one
 # document made here is what's in front.
 dialogs() { osascript -e 'tell application "System Events" to tell process "TextEdit" to count (windows whose subrole is "AXDialog" or name is "Open")' 2>/dev/null || echo 0; }
+textedit_fresh   # no restored documents beside the test's (scripts/tool.sh)
 osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' >/dev/null
 for _ in $(seq 15); do (( $(dialogs) > 0 )) && { "$H" key 53; sleep 0.3; break; }; sleep 0.2; done
 sleep 0.6

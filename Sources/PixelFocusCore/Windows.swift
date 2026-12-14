@@ -165,9 +165,19 @@ public enum WindowSelector {
     /// the same app lights the bigger one too, which beats blacking out what you're looking at.
     public static let popupContainment: CGFloat = 0.9
 
+    /// Nearly as wide and most of the height: another window of the app (a second document that
+    /// macOS resized and moved onto this display when a monitor went away), not a pop-up of it.
+    /// Pop-ups, sheets and suggestion lists are clearly narrower or shorter than their window.
+    /// Seen: a 600×400 document over a 603×505 one, 91 % inside it, lit together with it.
+    static func isSibling(_ w: WindowInfo, of parent: WindowInfo) -> Bool {
+        w.frame.width >= siblingWidth * parent.frame.width && w.frame.height >= siblingHeight * parent.frame.height
+    }
+    static let siblingWidth: CGFloat = 0.95, siblingHeight: CGFloat = 0.75
+
     public static func isContainedPopup(_ w: WindowInfo, of parent: WindowInfo) -> Bool {
         guard w.id != parent.id, w.pid == parent.pid, !isStrip(w.frame),
-              w.frame.width * w.frame.height < parent.frame.width * parent.frame.height else { return false }
+              w.frame.width * w.frame.height < parent.frame.width * parent.frame.height,
+              !isSibling(w, of: parent) else { return false }
         let i = w.frame.intersection(parent.frame)
         guard !i.isNull else { return false }
         return i.width * i.height >= popupContainment * w.frame.width * w.frame.height

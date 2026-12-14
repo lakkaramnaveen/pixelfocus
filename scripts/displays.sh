@@ -75,6 +75,7 @@ start_copy() {
 start_copy
 
 dialogs() { osascript -e 'tell application "System Events" to tell process "TextEdit" to count (windows whose subrole is "AXDialog" or name is "Open")' 2>/dev/null || echo 0; }
+textedit_fresh   # no restored documents beside the test's (scripts/tool.sh)
 osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' >/dev/null
 for _ in $(seq 15); do (( $(dialogs) > 0 )) && { "$H" key 53; sleep 0.3; break; }; sleep 0.2; done
 sleep 0.5
@@ -126,7 +127,24 @@ judge() {   # <name> [all|builtin|except:n]: checked twice, 1 s apart, with Text
     break
   done
   if [[ "$t1" == 0 && "$t2" == 0 ]]; then ok "$1 (window $f)"
-  else bad "$1 (window $f): $(echo "$r1" | grep -v '^TOTAL' | grep -v ': 0 wrong' | tr '\n' ' ')${t2:+ · 1 s later: $t2 wrong}"; fi
+  else bad "$1 (window $f): $(echo "$r1" | grep -v '^TOTAL' | grep -v ': 0 wrong' | tr '\n' ' ')${t2:+ · 1 s later: $t2 wrong}"
+    # What was on screen, to tell a missing pane from a misplaced one (DEBUG=1).
+    [[ -n "${DEBUG:-}" ]] && swift - <<'SWIFT' 2>/dev/null | sed 's/^/      /'
+import CoreGraphics
+for d in CGWindowListCopyWindowInfo([], kCGNullWindowID) as! [[String: Any]] where (d[kCGWindowOwnerName as String] as? String) == "PixelFocus" && (d[kCGWindowLayer as String] as? Int) == 26 {
+  print("pane \(CGRect(dictionaryRepresentation: d[kCGWindowBounds as String] as! CFDictionary)!) on screen \(d[kCGWindowIsOnscreen as String] as? Bool ?? false) alpha \(d[kCGWindowAlpha as String]!)")
+}
+for d in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]] where (d[kCGWindowOwnerName as String] as? String) == "TextEdit" {
+  print("TextEdit layer \(d[kCGWindowLayer as String]!) \(CGRect(dictionaryRepresentation: d[kCGWindowBounds as String] as! CFDictionary)!)")
+}
+for d in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]] where (1...25).contains(d[kCGWindowLayer as String] as? Int ?? 0) {
+  print("floating \(d[kCGWindowOwnerName as String] ?? "?") layer \(d[kCGWindowLayer as String]!) \(CGRect(dictionaryRepresentation: d[kCGWindowBounds as String] as! CFDictionary)!)")
+}
+SWIFT
+    [[ -n "${DEBUG:-}" ]] && echo "      AX: $(osascript -e 'tell application "System Events" to tell process "TextEdit" to get {name, subrole, position, size} of every window' 2>&1)"
+    [[ -n "${DEBUG:-}" ]] && echo "      AX focused/main: $(osascript -l JavaScript -e 'const p=Application("System Events").processes.byName("TextEdit"); function f(a){ try { const w=p.attributes.byName(a).value(); return w.name()+" @"+w.position(); } catch(e){ return "?"; } } f("AXFocusedWindow")+" | "+f("AXMainWindow")' 2>&1)"
+    [[ -n "${DEBUG:-}" ]] && { sleep 3; echo "      3 s later: $("$P" $f "${2:-all}" | sed -n 's/^TOTAL //p') wrong"; }
+  fi
 }
 # TextEdit in front, checked (an activation can be refused while another app is busy coming forward).
 front_name() { osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null; }

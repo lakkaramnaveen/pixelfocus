@@ -63,6 +63,7 @@ final class DockRevealer {
                                    tileSize: d.tileSize, magnifiedSize: d.magnifiedSize)
         leftAt = nil
         guard revealed != area else { return }
+        Log.focus.info("Dock revealed on \(screen.localizedName, privacy: .public): area \(String(describing: area), privacy: .public), pointer \(String(describing: NSEvent.mouseLocation), privacy: .public)")
         revealed = area
         strips.forEach { $0.orderOut(nil) }   // inside the hole now; the Dock needs the pointer
         onChange?(area)
@@ -84,6 +85,7 @@ final class DockRevealer {
         exitTimer?.invalidate(); exitTimer = nil
         leftAt = nil
         guard revealed != nil else { return }
+        Log.focus.info("Dock concealed, pointer \(String(describing: NSEvent.mouseLocation), privacy: .public)")
         revealed = nil
         strips.forEach { $0.orderFrontRegardless() }
         onChange?(nil)
