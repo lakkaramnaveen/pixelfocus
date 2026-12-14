@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Fast User Switching:** while another account is in front, PixelFocus pauses the way it does when the displays sleep. No checking windows in a session nobody sees, and no focus time counted. It picks up again on return. Display sleep and a user switch can overlap; each is tracked on its own.
+- Checked, with no fault found:
+  - a second copy (opened from Finder or run directly) leaves the running one alone and exits, so the black is never doubled;
+  - Spotlight (⌘Space) and the emoji picker (⌃⌘Space) are lit at once, even though both sit below the black;
+  - Invert Colours on, Smart and Classic: the black shows black (confirmed on screen).
 - **Invert Colours no longer turns the black bright white.** With Accessibility → Display → Invert colours on (Smart or Classic), the black panes were inverted like everything else and showed as white, glaring and the opposite of the point. While it's on, PixelFocus now draws them white so they show as black. Classic Invert needs its own check: macOS reports it to apps as "not inverted" (apps shouldn't adjust), so the first fix worked only for Smart. Classic is now read from the Accessibility settings. It follows the setting the moment it changes, and logs the change.
 - **"Keep menu bar visible" works with an auto-hiding menu bar on displays without a notch.** With "Automatically hide and show the menu bar" on, macOS reports no menu-bar space on such displays (an external monitor), so the strip kept was 0 pt tall. When you pointed at the top, the menu bar dropped down under the black. Now the menu bar's usual height is kept (24 pt). A full-screen Space, which hides the menu bar on purpose, still keeps nothing, and so does a display without a menu bar ("Displays have separate Spaces" off). On a MacBook with a notch, macOS still reports the notch's 32 pt, so nothing changes there. Checked on screen with auto-hide on: the strip is clear with the option on and black with it off. Tests cover the rule.
 - Checked, with no fault found: the unit tests under the Thread and Address Sanitizers (276 each).

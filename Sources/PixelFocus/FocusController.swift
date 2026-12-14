@@ -183,6 +183,8 @@ final class FocusController {
         }
         on(ws, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.setDisplaysAsleep(true) }
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.setDisplaysAsleep(false) }
+        on(ws, NSWorkspace.sessionDidResignActiveNotification) { [weak self] in self?.setSessionAway(true) }
+        on(ws, NSWorkspace.sessionDidBecomeActiveNotification) { [weak self] in self?.setSessionAway(false) }
         on(nc, NSApplication.didChangeScreenParametersNotification) { [weak self] in
             Log.displays.notice("displays changed: \(NSScreen.screens.count) now")
             self?.mask.reset()
@@ -661,7 +663,20 @@ final class FocusController {
 
     /// No polling while displays are off; panes are rebuilt on wake because the display
     /// configuration may have changed in between (lid closed, monitor unplugged).
-    private func setDisplaysAsleep(_ asleep: Bool) {
+    private var displaysSleeping = false
+    /// Fast User Switching: another account is in front; this session keeps running unseen.
+    private var sessionAway = false
+    private func setDisplaysAsleep(_ asleep: Bool) { displaysSleeping = asleep; updateAway() }
+    private func setSessionAway(_ away: Bool) {
+        Log.focus.notice("session \(away ? "switched away (another user)" : "back")")
+        sessionAway = away; updateAway()
+    }
+
+    /// Nothing to show while the displays sleep or another user is in front: no polling, no
+    /// focus time counted. Either can start or end while the other holds.
+    private func updateAway() {
+        let asleep = displaysSleeping || sessionAway
+        guard asleep != displaysAsleep else { return }
         displaysAsleep = asleep
         tracker.displaysSleep(asleep)
         if asleep {
