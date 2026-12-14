@@ -617,9 +617,13 @@ final class FocusController {
         // a launcher, a password manager's panel) send no window event to follow: at the idle
         // rate it stayed black for up to 1.5 s. A modifier key going down or up starts the fast
         // rate too. `flagsChanged` carries only which modifiers are held, never typed text;
-        // without Accessibility permission macOS just doesn't deliver it.
-        modifierMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] _ in
-            guard let self, self.isActive else { return }
+        // without Accessibility permission macOS just doesn't deliver it. Shift and Caps Lock
+        // alone are typing (see `PollingPolicy.mayOpenPanel`).
+        modifierMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] e in
+            guard let self else { return }
+            let flags = CGEventFlags(rawValue: UInt64(e.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue))
+            defer { self.heldModifiers = flags }
+            guard self.isActive, PollingPolicy.mayOpenPanel(modifiers: flags, previous: self.heldModifiers) else { return }
             self.lastInteraction = self.now
             self.pullNextTick()
         }
@@ -633,6 +637,8 @@ final class FocusController {
         scheduleNext()
     }
 
+    /// The modifier keys held at the last `flagsChanged`, to tell which one was released.
+    private var heldModifiers: CGEventFlags = []
     private var lastDragRefresh: TimeInterval = 0
     /// At most 120 refreshes a second while dragging (one window-server query each, ~0.3 ms).
     private static let dragRefreshInterval: TimeInterval = 1.0 / 120

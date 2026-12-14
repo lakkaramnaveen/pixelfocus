@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// How often to re-read window positions.
 ///
@@ -43,5 +44,16 @@ public struct PollingPolicy: Equatable {
         if let c = lastChange, now - c >= deepIdleAfter,
            now - (lastInteraction ?? -.infinity) >= deepIdleAfter { return deepIdle * slowdown }
         return idle * slowdown
+    }
+}
+
+extension PollingPolicy {
+    /// Whether a modifier key going down or up (`now`, and what was held just before) may be a
+    /// shortcut that opens another app's panel without switching apps: ⌘Space, ⌥Space, ⌃⌘Space,
+    /// Globe (fn) for the emoji picker. Shift and Caps Lock alone never are: they're typing, and
+    /// starting the fast rate for each capital letter cost ~3× the CPU of typing lowercase.
+    public static func mayOpenPanel(modifiers now: CGEventFlags, previous: CGEventFlags) -> Bool {
+        let shortcut: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskSecondaryFn]
+        return !now.union(previous).intersection(shortcut).isEmpty
     }
 }
