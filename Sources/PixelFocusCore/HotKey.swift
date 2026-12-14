@@ -73,3 +73,16 @@ public enum HotKeyAction: String, CaseIterable, Codable {
         }
     }
 }
+
+extension HotKeyAction {
+    /// The shortcut to register for `stored` on the current keyboard layout. The defaults name
+    /// letters ("⌃⌥⌘B"), but their key codes are where those letters are on a US keyboard: on
+    /// Dvorak that key types X, on AZERTY ⌃⌥⌘A was the key labelled Q. A default follows its
+    /// letter to wherever the layout has it (`keyCode(for:)`, nil when the layout has no such
+    /// letter: Russian, Arabic… keep the US position). A shortcut you recorded is a key, kept.
+    public func onLayout(_ stored: HotKey, keyCode: (String) -> UInt32?) -> HotKey {
+        let d = defaultKey
+        guard stored == d, stored.key == d.key, let code = keyCode(d.key) else { return stored }
+        return HotKey(keyCode: code, modifiers: stored.modifiers, key: stored.key)
+    }
+}

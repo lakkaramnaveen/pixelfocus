@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Shortcuts on other keyboard layouts.** The defaults (⌃⌥⌘B and the others) were fixed to where those letters are on a US keyboard. On Dvorak, ⌃⌥⌘B was really the key labelled X; on French AZERTY, ⌃⌥⌘A was the key labelled Q. Now they follow their letters on the layout in use, and are re-registered when you switch layouts. "Dvorak – QWERTY ⌘" keeps QWERTY with ⌘ held, as it should. Layouts without Latin letters (Russian…) keep the US keys. Shortcuts you recorded yourself are left alone. Checked against the US, Dvorak, French, German, Russian and Dvorak – QWERTY ⌘ layouts from the system; core tests cover the rule.
 - **Fast User Switching:** while another account is in front, PixelFocus pauses the way it does when the displays sleep. No checking windows in a session nobody sees, and no focus time counted. It picks up again on return. Display sleep and a user switch can overlap; each is tracked on its own.
 - Checked, with no fault found:
   - a second copy (opened from Finder or run directly) leaves the running one alone and exits, so the black is never doubled;
