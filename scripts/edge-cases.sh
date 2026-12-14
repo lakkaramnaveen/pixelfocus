@@ -182,6 +182,52 @@ echo "14. PixelFocus killed mid-drag"
 doc; ("$H" drag $TITLE_X $TITLE_Y 2 &); sleep 0.5; kill -9 "$PID"; wait; sleep 1
 start_app; lit "relaunched, lit again"; alive "relaunched"
 
+echo "15. Twelve windows added (Add Current Window): every one lit, the black tiled around them"
+for _ in $(seq 1 12); do osascript -e 'tell application "TextEdit" to make new document' >/dev/null; done
+osascript -e 'tell application "TextEdit" to activate' >/dev/null; sleep 1.5
+osascript >/dev/null <<'OSA'
+tell application "System Events" to tell process "TextEdit"
+  set ws to (windows whose subrole is "AXStandardWindow")
+  set i to 0
+  repeat with w in ws
+    if i < 12 then
+      set position of w to {20 + (i mod 4) * 425, 60 + (i div 4) * 340}
+      set size of w to {380, 300}
+    end if
+    set i to i + 1
+  end repeat
+end tell
+OSA
+"$B" follow >/dev/null
+# By position (each has its own): raising one reorders the rest, so going by index would raise
+# some twice, and names repeat ("Untitled" from before); adding an added window removes it.
+for i in $(seq 0 11); do
+  x=$((20 + (i % 4) * 425)); y=$((60 + (i / 4) * 340))
+  osascript -e "tell application \"System Events\" to tell process \"TextEdit\" to perform action \"AXRaise\" of (first window whose position is {$x, $y})" \
+            -e 'tell application "TextEdit" to activate' >/dev/null
+  sleep 0.4; "$B" add >/dev/null
+done
+sleep 1.2
+WANT=12
+[[ "$("$B" status)" == "on (multi $WANT)" ]] && ok "all $WANT windows added" || bad "status $("$B" status), $WANT windows"
+R=$(swift - <<'SWIFT' 2>/dev/null
+import CoreGraphics
+let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+func r(_ d: [String: Any]) -> CGRect { CGRect(dictionaryRepresentation: d[kCGWindowBounds as String] as! CFDictionary)! }
+let panes = l.filter { ($0[kCGWindowOwnerName as String] as? String) == "PixelFocus" && ($0[kCGWindowLayer as String] as? Int) == 26 }.map(r)
+let wins = l.filter { ($0[kCGWindowOwnerName as String] as? String) == "TextEdit" && ($0[kCGWindowLayer as String] as? Int) == 0 }.map(r)
+  .filter { $0.width == 380 && $0.height == 300 }   // the twelve
+let black = wins.filter { w in panes.contains { $0.contains(CGPoint(x: w.midX, y: w.midY)) } }.count
+var overlaps = 0
+for i in panes.indices { for j in panes.indices where j > i { let x = panes[i].intersection(panes[j]); if !x.isNull && x.width > 0.5 && x.height > 0.5 { overlaps += 1 } } }
+print("\(black) \(overlaps) \(panes.count)")
+SWIFT
+)
+read -r BLACK OVERLAPS NPANES <<<"$R"
+[[ "$BLACK" == 0 ]] && ok "none of them black ($NPANES black panes)" || bad "$BLACK added windows black"
+[[ "$OVERLAPS" == 0 ]] && ok "no black panes overlap (they'd show darker at partial darkness)" || bad "$OVERLAPS overlapping panes"
+"$B" follow >/dev/null; alive "after twelve added windows"
+
 echo
 echo "Passed $PASS, failed $FAIL"
 [[ $FAIL -eq 0 ]]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 - **`pixelfocus log [minutes]`** prints what PixelFocus logged lately (the last hour by default, up to a week), ready to paste into a bug report. It reads only PixelFocus's own log, and only from the command line: links can't ask for it. The smoke test checks that a launch shows up in it.
+- Tests: `make edge` adds twelve windows with Add Current Window. All twelve must be lit, with the black tiled around them in panes that never overlap (51 panes; 42 checks). Moving one of 13 lit windows costs 38 % CPU, against 28 % for one.
 - Checked, with no fault found:
   - Thread Sanitizer after the AppDelegate split and the logging: no data races. The failing checks are only its slowness: status answers in ~2.1 s from the instrumented command-line tool, and a relaunch was still under way. Address Sanitizer: no memory errors, every check passes;
   - run in German, Arabic and Japanese: the same output everywhere (numbers, units, day keys), so scripts can rely on it;
